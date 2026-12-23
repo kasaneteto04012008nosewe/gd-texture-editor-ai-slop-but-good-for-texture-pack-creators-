@@ -61,6 +61,21 @@ export class App {
     { id: 'pan', icon: 'pan_tool', label: 'Mover vista', shortcut: 'H' },
   ];
 
+  selectTool(id: ToolId): void {
+    this.store.activeTool.set(id);
+    const layer = this.store.importLayer();
+    if (!layer) {
+      return;
+    }
+    if (id === 'remove-bg' || (id === 'fill' && this.store.toolOptions().fillMode === 'erase')) {
+      this.store.updateImportLayer({ mode: 'erase-bg' });
+    } else if (id === 'eraser') {
+      this.store.updateImportLayer({ mode: 'erase-brush' });
+    } else if (id === 'pan') {
+      this.store.updateImportLayer({ mode: 'move' });
+    }
+  }
+
   triggerZipPicker(): void {
     this.zipInputRef()?.nativeElement.click();
   }

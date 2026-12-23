@@ -8,6 +8,7 @@ import {
   Rect,
   SheetEntry,
   SpriteItem,
+  SpriteLayer,
   ToastMessage,
   ToolId,
   ToolOptions,
@@ -27,9 +28,36 @@ import {
 } from './image-ops';
 import { createSamplePackZip } from './sample-pack';
 
+interface LayerSnapshot {
+  layers: SpriteLayer[];
+  activeLayerId: string;
+}
+
 interface SpriteHistory {
-  undo: ImageData[];
-  redo: ImageData[];
+  undo: LayerSnapshot[];
+  redo: LayerSnapshot[];
+}
+
+function cloneLayers(list: SpriteLayer[]): SpriteLayer[] {
+  return list.map((l) => ({ ...l, canvas: cloneCanvas(l.canvas) }));
+}
+
+function drawLayerOntoContext(ctx: CanvasRenderingContext2D, layer: SpriteLayer): void {
+  if (!layer.visible) {
+    return;
+  }
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity / 100));
+  if (layer.kind === 'base') {
+    ctx.drawImage(layer.canvas, 0, 0);
+  } else {
+    ctx.translate(layer.x, layer.y);
+    ctx.rotate((layer.rotation * Math.PI) / 180);
+    const dw = layer.canvas.width * layer.scale;
+    const dh = layer.canvas.height * layer.scale;
+    ctx.drawImage(layer.canvas, -dw / 2, -dh / 2, dw, dh);
+  }
+  ctx.restore();
 }
 
 const MAX_HISTORY = 30;
@@ -118,9 +146,11 @@ export class PackStore {
   private standaloneCanvases = new Map<string, HTMLCanvasElement>();
   private standaloneOriginals = new Map<string, HTMLCanvasElement>();
   private spriteCanvases = new Map<string, HTMLCanvasElement>();
+  private spriteLayersMap = new Map<string, SpriteLayer[]>();
   private histories = new Map<string, SpriteHistory>();
   private rawFileBlobs = new Map<string, Blob>();
   private toastSeq = 0;
+  private layerSeq = 0;
 
   // Pack state
   readonly packName = signal<string>('');
@@ -181,8 +211,12 @@ export class PackStore {
   // Automatically sync edits from -uhd textures to matching -hd counterparts (for mobile compatibility)
   readonly syncUhdToHd = signal<boolean>(true);
 
+  // Active layer inside the active sprite
+  readonly activeLayerId = signal<string>('base');
+
   // Revision triggers for reactive canvas redraws
   readonly spriteRevision = signal<number>(0);
+  readonly layersRevision = signal<number>(0);
   readonly historyRevision = signal<number>(0);
   readonly atlasRevision = signal<number>(0);
 
@@ -202,6 +236,29 @@ export class PackStore {
   readonly activeSprite = computed<SpriteItem | null>(() => {
     const id = this.activeSpriteId();
     return this.sprites().find((s) => s.id === id) ?? null;
+  });
+
+  /** Layers ordered top-to-bottom for UI display (imported images above original texture). */
+  readonly activeSpriteLayers = computed<SpriteLayer[]>(() => {
+    this.layersRevision();
+    const id = this.activeSpriteId();
+    if (!id) {
+      return [];
+    }
+    const list = this.spriteLayersMap.get(id);
+    if (!list) {
+      return [];
+    }
+    return [...list].reverse();
+  });
+
+  readonly activeLayer = computed<SpriteLayer | null>(() => {
+    const layers = this.activeSpriteLayers();
+    if (layers.length === 0) {
+      return null;
+    }
+    const targetId = this.activeLayerId();
+    return layers.find((l) => l.id === targetId) ?? layers[layers.length - 1] ?? null;
   });
 
   readonly hasStandaloneImages = computed<boolean>(() =>
@@ -388,6 +445,7 @@ export class PackStore {
       this.standaloneCanvases.clear();
       this.standaloneOriginals.clear();
       this.spriteCanvases.clear();
+      this.spriteLayersMap.clear();
       this.histories.clear();
       this.rawFileBlobs.clear();
       this.importLayer.set(null);
@@ -617,8 +675,13 @@ export class PackStore {
       this.activeSheetId.set(firstSheetId);
       const firstSprite = sprites.find((s) => s.sheetId === firstSheetId) ?? sprites[0] ?? null;
       this.activeSpriteId.set(firstSprite?.id ?? '');
+      if (firstSprite) {
+        this.ensureLayersForSprite(firstSprite.id);
+      }
+      this.activeLayerId.set('base');
       this.activeView.set('editor');
       this.spriteRevision.update((v) => v + 1);
+      this.layersRevision.update((v) => v + 1);
       this.atlasRevision.update((v) => v + 1);
       this.historyRevision.update((v) => v + 1);
 
@@ -664,8 +727,11 @@ export class PackStore {
     this.selectionRect.set(null);
     this.activeSheetId.set(item.sheetId);
     this.activeSpriteId.set(spriteId);
+    const layers = this.ensureLayersForSprite(spriteId);
+    this.activeLayerId.set(layers[layers.length - 1]?.id ?? 'base');
     this.compareOriginal.set(false);
     this.spriteRevision.update((v) => v + 1);
+    this.layersRevision.update((v) => v + 1);
     this.historyRevision.update((v) => v + 1);
   }
 
@@ -677,6 +743,193 @@ export class PackStore {
   getActiveSpriteCanvas(): HTMLCanvasElement | null {
     const id = this.activeSpriteId();
     return this.spriteCanvases.get(id) ?? null;
+  }
+
+  ensureLayersForSprite(spriteId: string): SpriteLayer[] {
+    const existing = this.spriteLayersMap.get(spriteId);
+    if (existing) {
+      return existing;
+    }
+    const composite = this.spriteCanvases.get(spriteId);
+    if (!composite) {
+      return [];
+    }
+    const baseLayer: SpriteLayer = {
+      id: 'base',
+      name: 'Textura original',
+      kind: 'base',
+      canvas: cloneCanvas(composite),
+      visible: true,
+      opacity: 100,
+      x: composite.width / 2,
+      y: composite.height / 2,
+      scale: 1,
+      rotation: 0,
+    };
+    const list = [baseLayer];
+    this.spriteLayersMap.set(spriteId, list);
+    return list;
+  }
+
+  getActiveLayerRef(): SpriteLayer | null {
+    const id = this.activeSpriteId();
+    if (!id) {
+      return null;
+    }
+    const layers = this.ensureLayersForSprite(id);
+    if (layers.length === 0) {
+      return null;
+    }
+    const targetId = this.activeLayerId();
+    return layers.find((l) => l.id === targetId) ?? layers[0] ?? null;
+  }
+
+  getCompositeCanvasWithoutLayer(excludeLayerId?: string): HTMLCanvasElement | null {
+    const id = this.activeSpriteId();
+    const composite = this.spriteCanvases.get(id);
+    if (!composite) {
+      return null;
+    }
+    if (!excludeLayerId) {
+      return composite;
+    }
+    const layers = this.ensureLayersForSprite(id);
+    const temp = document.createElement('canvas');
+    temp.width = composite.width;
+    temp.height = composite.height;
+    const ctx = temp.getContext('2d');
+    if (ctx) {
+      for (const layer of layers) {
+        if (layer.id === excludeLayerId) {
+          continue;
+        }
+        drawLayerOntoContext(ctx, layer);
+      }
+    }
+    return temp;
+  }
+
+  recompositeActiveSprite(refreshThumbnail = true): void {
+    const id = this.activeSpriteId();
+    const composite = this.spriteCanvases.get(id);
+    if (!composite) {
+      return;
+    }
+    const ctx = composite.getContext('2d');
+    if (!ctx) {
+      return;
+    }
+    const layers = this.ensureLayersForSprite(id);
+    ctx.clearRect(0, 0, composite.width, composite.height);
+    for (const layer of layers) {
+      drawLayerOntoContext(ctx, layer);
+    }
+    this.layersRevision.update((v) => v + 1);
+    this.commitActiveSpriteChanges(refreshThumbnail);
+  }
+
+  selectLayer(layerId: string): void {
+    const id = this.activeSpriteId();
+    const layers = this.ensureLayersForSprite(id);
+    if (layers.some((l) => l.id === layerId)) {
+      this.activeLayerId.set(layerId);
+      this.layersRevision.update((v) => v + 1);
+    }
+  }
+
+  toggleLayerVisibility(layerId: string): void {
+    const id = this.activeSpriteId();
+    const layers = this.ensureLayersForSprite(id);
+    const target = layers.find((l) => l.id === layerId);
+    if (!target) {
+      return;
+    }
+    this.pushUndoSnapshot();
+    const next = layers.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l));
+    this.spriteLayersMap.set(id, next);
+    this.recompositeActiveSprite(true);
+  }
+
+  setLayerOpacity(layerId: string, opacity: number): void {
+    const id = this.activeSpriteId();
+    const layers = this.ensureLayersForSprite(id);
+    const clamped = Math.max(0, Math.min(100, Math.round(opacity)));
+    const next = layers.map((l) => (l.id === layerId ? { ...l, opacity: clamped } : l));
+    this.spriteLayersMap.set(id, next);
+    this.recompositeActiveSprite(false);
+  }
+
+  deleteLayer(layerId: string): void {
+    const id = this.activeSpriteId();
+    const layers = this.ensureLayersForSprite(id);
+    const target = layers.find((l) => l.id === layerId);
+    if (!target || target.kind === 'base') {
+      return;
+    }
+    this.pushUndoSnapshot();
+    const next = layers.filter((l) => l.id !== layerId);
+    this.spriteLayersMap.set(id, next);
+    if (this.activeLayerId() === layerId) {
+      this.activeLayerId.set(next[next.length - 1]?.id ?? 'base');
+    }
+    if (this.importLayer()?.editingLayerId === layerId) {
+      this.importLayer.set(null);
+    }
+    this.recompositeActiveSprite(true);
+    this.showToast(`Capa "${target.name}" eliminada.`, 'info');
+  }
+
+  editLayerTransform(layerId: string): void {
+    const id = this.activeSpriteId();
+    const layers = this.ensureLayersForSprite(id);
+    const target = layers.find((l) => l.id === layerId);
+    if (!target || target.kind !== 'image') {
+      return;
+    }
+    this.importLayer.set({
+      editingLayerId: target.id,
+      canvas: cloneCanvas(target.canvas),
+      fileName: target.name,
+      x: target.x,
+      y: target.y,
+      scale: target.scale,
+      rotation: target.rotation,
+      opacity: target.opacity,
+      replaceBelow: false,
+      dimOriginal: false,
+      mode: 'move',
+      naturalWidth: target.canvas.width,
+      naturalHeight: target.canvas.height,
+      revision: 0,
+    });
+    this.activeLayerId.set(target.id);
+    this.compareOriginal.set(false);
+  }
+
+  flattenSpriteLayers(): void {
+    const id = this.activeSpriteId();
+    const composite = this.spriteCanvases.get(id);
+    const layers = this.ensureLayersForSprite(id);
+    if (!composite || layers.length <= 1) {
+      return;
+    }
+    this.pushUndoSnapshot();
+    const flattened: SpriteLayer = {
+      id: 'base',
+      name: 'Textura original',
+      kind: 'base',
+      canvas: cloneCanvas(composite),
+      visible: true,
+      opacity: 100,
+      x: composite.width / 2,
+      y: composite.height / 2,
+      scale: 1,
+      rotation: 0,
+    };
+    this.spriteLayersMap.set(id, [flattened]);
+    this.activeLayerId.set('base');
+    this.recompositeActiveSprite(true);
+    this.showToast('Capas combinadas en la textura.', 'info');
   }
 
   getActiveOriginalCanvas(): HTMLCanvasElement | null {
@@ -695,19 +948,18 @@ export class PackStore {
   }
 
   /**
-   * Captures current sprite pixels before a destructive edit so Undo works.
+   * Captures current sprite layer stack before a destructive edit so Undo works.
    */
   pushUndoSnapshot(): void {
     const id = this.activeSpriteId();
-    const canvas = this.spriteCanvases.get(id);
-    if (!canvas) {
+    const layers = this.ensureLayersForSprite(id);
+    if (layers.length === 0) {
       return;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return;
-    }
-    const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const snap: LayerSnapshot = {
+      layers: cloneLayers(layers),
+      activeLayerId: this.activeLayerId(),
+    };
     let h = this.histories.get(id);
     if (!h) {
       h = { undo: [], redo: [] };
@@ -879,6 +1131,7 @@ export class PackStore {
       } else {
         this.spriteCanvases.set(hdSpriteId, nextHdCanvas);
       }
+      this.spriteLayersMap.delete(hdSpriteId);
 
       const hdModified = isUhdModified && !canvasesEqual(nextHdCanvas, origHdFrame);
       const hdThumb = refreshThumbnail ? makeThumbnailUrl(nextHdCanvas, 56) : undefined;
@@ -920,6 +1173,7 @@ export class PackStore {
     }
 
     const hdSpriteId = `${STANDALONE_ID}::${hdPath}`;
+    this.spriteLayersMap.delete(hdSpriteId);
     const hdModified = isUhdModified && !canvasesEqual(hdCanvas, hdOrig);
     const hdThumb = refreshThumbnail ? makeThumbnailUrl(hdCanvas, 56) : undefined;
 
@@ -940,39 +1194,39 @@ export class PackStore {
   undo(): void {
     const id = this.activeSpriteId();
     const h = this.histories.get(id);
-    const canvas = this.spriteCanvases.get(id);
-    if (!h || h.undo.length === 0 || !canvas) {
+    if (!h || h.undo.length === 0) {
       return;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return;
-    }
-    const current = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const currentLayers = this.ensureLayersForSprite(id);
+    h.redo.push({
+      layers: cloneLayers(currentLayers),
+      activeLayerId: this.activeLayerId(),
+    });
     const prev = h.undo.pop()!;
-    h.redo.push(current);
-    ctx.putImageData(prev, 0, 0);
+    this.spriteLayersMap.set(id, cloneLayers(prev.layers));
+    this.activeLayerId.set(prev.activeLayerId);
+    this.importLayer.set(null);
     this.historyRevision.update((v) => v + 1);
-    this.commitActiveSpriteChanges(true);
+    this.recompositeActiveSprite(true);
   }
 
   redo(): void {
     const id = this.activeSpriteId();
     const h = this.histories.get(id);
-    const canvas = this.spriteCanvases.get(id);
-    if (!h || h.redo.length === 0 || !canvas) {
+    if (!h || h.redo.length === 0) {
       return;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return;
-    }
-    const current = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const currentLayers = this.ensureLayersForSprite(id);
+    h.undo.push({
+      layers: cloneLayers(currentLayers),
+      activeLayerId: this.activeLayerId(),
+    });
     const next = h.redo.pop()!;
-    h.undo.push(current);
-    ctx.putImageData(next, 0, 0);
+    this.spriteLayersMap.set(id, cloneLayers(next.layers));
+    this.activeLayerId.set(next.activeLayerId);
+    this.importLayer.set(null);
     this.historyRevision.update((v) => v + 1);
-    this.commitActiveSpriteChanges(true);
+    this.recompositeActiveSprite(true);
   }
 
   setPrimaryColor(hex: string): void {
@@ -984,6 +1238,34 @@ export class PackStore {
     });
   }
 
+  async copyColorToClipboard(hex?: string): Promise<boolean> {
+    if (!this.isBrowser) {
+      return false;
+    }
+    const target = (hex ?? this.primaryColor()).toUpperCase();
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(target);
+        return true;
+      }
+    } catch {
+      // Fallback below when clipboard API is blocked in sandboxed frames
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = target;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
   updateToolOption<K extends keyof ToolOptions>(key: K, value: ToolOptions[K]): void {
     this.toolOptions.update((prev) => ({ ...prev, [key]: value }));
   }
@@ -991,90 +1273,158 @@ export class PackStore {
   resetActiveSprite(): void {
     const sprite = this.activeSprite();
     const orig = this.getActiveOriginalCanvas();
-    const canvas = this.getActiveSpriteCanvas();
-    if (!sprite || !orig || !canvas) {
+    const id = this.activeSpriteId();
+    if (!sprite || !orig || !id) {
       return;
     }
     this.pushUndoSnapshot();
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return;
-    }
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(orig, 0, 0);
+    const baseLayer: SpriteLayer = {
+      id: 'base',
+      name: 'Textura original',
+      kind: 'base',
+      canvas: cloneCanvas(orig),
+      visible: true,
+      opacity: 100,
+      x: orig.width / 2,
+      y: orig.height / 2,
+      scale: 1,
+      rotation: 0,
+    };
+    this.spriteLayersMap.set(id, [baseLayer]);
+    this.activeLayerId.set('base');
     this.selectionRect.set(null);
     this.importLayer.set(null);
-    this.commitActiveSpriteChanges(true);
+    this.recompositeActiveSprite(true);
     this.showToast(`Restaurado ${sprite.name}`, 'info');
   }
 
   quickAutoRemoveBg(): void {
-    const canvas = this.getActiveSpriteCanvas();
-    if (!canvas) {
+    if (this.importLayer()) {
+      this.autoRemoveImportLayerBg();
       return;
     }
-    const ctx = canvas.getContext('2d');
+    const targetLayer = this.getActiveLayerRef();
+    if (!targetLayer) {
+      return;
+    }
+    const ctx = targetLayer.canvas.getContext('2d');
     if (!ctx) {
       return;
     }
     this.pushUndoSnapshot();
     autoRemoveCornerBackground(ctx, this.toolOptions().tolerance);
-    this.commitActiveSpriteChanges(true);
-    this.showToast('Fondo eliminado desde las esquinas.', 'success');
+    this.recompositeActiveSprite(true);
+    this.showToast(
+      targetLayer.kind === 'image'
+        ? `Fondo eliminado de "${targetLayer.name}".`
+        : 'Fondo eliminado desde las esquinas.',
+      'success'
+    );
   }
 
   quickPixelate(): void {
-    const canvas = this.getActiveSpriteCanvas();
-    if (!canvas) {
+    const floating = this.importLayer();
+    if (floating) {
+      const lctx = floating.canvas.getContext('2d');
+      if (!lctx) {
+        return;
+      }
+      applyPixelateRect(
+        lctx,
+        { x: 0, y: 0, w: floating.canvas.width, h: floating.canvas.height },
+        this.toolOptions().pixelBlockSize
+      );
+      this.bumpImportLayerRevision();
+      this.showToast('Pixeleado aplicado a la imagen importada.', 'success');
       return;
     }
-    const ctx = canvas.getContext('2d');
+    const targetLayer = this.getActiveLayerRef();
+    if (!targetLayer) {
+      return;
+    }
+    const ctx = targetLayer.canvas.getContext('2d');
     if (!ctx) {
       return;
     }
     this.pushUndoSnapshot();
-    const target = this.selectionRect() ?? { x: 0, y: 0, w: canvas.width, h: canvas.height };
+    const target =
+      targetLayer.kind === 'base'
+        ? this.selectionRect() ?? { x: 0, y: 0, w: targetLayer.canvas.width, h: targetLayer.canvas.height }
+        : { x: 0, y: 0, w: targetLayer.canvas.width, h: targetLayer.canvas.height };
     applyPixelateRect(ctx, target, this.toolOptions().pixelBlockSize);
-    this.commitActiveSpriteChanges(true);
+    this.recompositeActiveSprite(true);
     this.showToast('Pixeleado aplicado.', 'success');
   }
 
   quickBlur(): void {
-    const canvas = this.getActiveSpriteCanvas();
-    if (!canvas) {
+    const floating = this.importLayer();
+    if (floating) {
+      const lctx = floating.canvas.getContext('2d');
+      if (!lctx) {
+        return;
+      }
+      applyBlurRect(
+        lctx,
+        { x: 0, y: 0, w: floating.canvas.width, h: floating.canvas.height },
+        this.toolOptions().blurRadius,
+        2
+      );
+      this.bumpImportLayerRevision();
+      this.showToast('Difuminado aplicado a la imagen importada.', 'success');
       return;
     }
-    const ctx = canvas.getContext('2d');
+    const targetLayer = this.getActiveLayerRef();
+    if (!targetLayer) {
+      return;
+    }
+    const ctx = targetLayer.canvas.getContext('2d');
     if (!ctx) {
       return;
     }
     this.pushUndoSnapshot();
-    const target = this.selectionRect() ?? { x: 0, y: 0, w: canvas.width, h: canvas.height };
+    const target =
+      targetLayer.kind === 'base'
+        ? this.selectionRect() ?? { x: 0, y: 0, w: targetLayer.canvas.width, h: targetLayer.canvas.height }
+        : { x: 0, y: 0, w: targetLayer.canvas.width, h: targetLayer.canvas.height };
     applyBlurRect(ctx, target, this.toolOptions().blurRadius, 2);
-    this.commitActiveSpriteChanges(true);
+    this.recompositeActiveSprite(true);
     this.showToast('Difuminado aplicado.', 'success');
   }
 
   clearSelectionOrAll(): void {
-    const canvas = this.getActiveSpriteCanvas();
-    if (!canvas) {
+    const floating = this.importLayer();
+    if (floating) {
+      const lctx = floating.canvas.getContext('2d');
+      if (!lctx) {
+        return;
+      }
+      lctx.clearRect(0, 0, floating.canvas.width, floating.canvas.height);
+      this.bumpImportLayerRevision();
+      this.showToast('Imagen importada limpiada.', 'info');
       return;
     }
-    const ctx = canvas.getContext('2d');
+    const targetLayer = this.getActiveLayerRef();
+    if (!targetLayer) {
+      return;
+    }
+    const ctx = targetLayer.canvas.getContext('2d');
     if (!ctx) {
       return;
     }
     this.pushUndoSnapshot();
     const sel = this.selectionRect();
-    if (sel) {
+    if (sel && targetLayer.kind === 'base') {
       ctx.clearRect(sel.x, sel.y, sel.w, sel.h);
       this.selectionRect.set(null);
       this.showToast('Área seleccionada borrada.', 'info');
     } else {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      this.showToast('Textura limpiada.', 'info');
+      ctx.clearRect(0, 0, targetLayer.canvas.width, targetLayer.canvas.height);
+      this.showToast(
+        targetLayer.kind === 'image' ? `Capa "${targetLayer.name}" limpiada.` : 'Textura original limpiada.',
+        'info'
+      );
     }
-    this.commitActiveSpriteChanges(true);
+    this.recompositeActiveSprite(true);
   }
 
   async importImageFile(file: File): Promise<void> {
@@ -1095,6 +1445,7 @@ export class PackStore {
         rotation: 0,
         opacity: 100,
         replaceBelow: false,
+        dimOriginal: true,
         mode: 'move',
         naturalWidth: layerCanvas.width,
         naturalHeight: layerCanvas.height,
@@ -1144,30 +1495,62 @@ export class PackStore {
 
   applyImportLayer(): void {
     const layer = this.importLayer();
-    const canvas = this.getActiveSpriteCanvas();
-    if (!layer || !canvas) {
+    const id = this.activeSpriteId();
+    if (!layer || !id) {
       return;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
+    const layers = this.ensureLayersForSprite(id);
+    if (layers.length === 0) {
       return;
     }
-    this.pushUndoSnapshot();
-    if (layer.replaceBelow) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity / 100));
-    ctx.translate(layer.x, layer.y);
-    ctx.rotate((layer.rotation * Math.PI) / 180);
-    const dw = layer.naturalWidth * layer.scale;
-    const dh = layer.naturalHeight * layer.scale;
-    ctx.drawImage(layer.canvas, -dw / 2, -dh / 2, dw, dh);
-    ctx.restore();
 
+    this.pushUndoSnapshot();
+
+    let nextLayers = layers.map((l) => {
+      if (layer.replaceBelow && l.kind === 'base') {
+        return { ...l, visible: false };
+      }
+      return l;
+    });
+
+    if (layer.editingLayerId && nextLayers.some((l) => l.id === layer.editingLayerId)) {
+      nextLayers = nextLayers.map((l) =>
+        l.id === layer.editingLayerId
+          ? {
+              ...l,
+              canvas: cloneCanvas(layer.canvas),
+              x: layer.x,
+              y: layer.y,
+              scale: layer.scale,
+              rotation: layer.rotation,
+              opacity: layer.opacity,
+              visible: true,
+            }
+          : l
+      );
+      this.activeLayerId.set(layer.editingLayerId);
+    } else {
+      const newLayerId = `layer-${++this.layerSeq}`;
+      const newLayer: SpriteLayer = {
+        id: newLayerId,
+        name: layer.fileName,
+        kind: 'image',
+        canvas: cloneCanvas(layer.canvas),
+        visible: true,
+        opacity: layer.opacity,
+        x: layer.x,
+        y: layer.y,
+        scale: layer.scale,
+        rotation: layer.rotation,
+      };
+      nextLayers = [...nextLayers, newLayer];
+      this.activeLayerId.set(newLayerId);
+    }
+
+    this.spriteLayersMap.set(id, nextLayers);
     this.importLayer.set(null);
-    this.commitActiveSpriteChanges(true);
-    this.showToast('Imagen aplicada al sprite.', 'success');
+    this.recompositeActiveSprite(true);
+    this.showToast('Imagen guardada en su propia capa (sin alterar la textura original).', 'success');
   }
 
   cancelImportLayer(): void {

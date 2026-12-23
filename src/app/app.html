@@ -172,7 +172,7 @@
                   [class.hover:bg-white/[0.07]]="store.activeTool() !== tool.id"
                   [class.hover:text-slate-100]="store.activeTool() !== tool.id"
                   [title]="tool.label + ' (' + tool.shortcut + ')'"
-                  (click)="store.activeTool.set(tool.id)"
+                  (click)="selectTool(tool.id)"
                 >
                   <mat-icon class="!text-[19px] !w-5 !h-5">{{ tool.icon }}</mat-icon>
                 </button>

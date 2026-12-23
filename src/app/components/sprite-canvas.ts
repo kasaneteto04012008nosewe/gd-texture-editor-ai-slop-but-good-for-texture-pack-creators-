@@ -21,7 +21,7 @@ import {
   rgbaToHex,
   stampBrush,
 } from '../services/image-ops';
-import { Rect } from '../models/texture-pack';
+import { Rect, SpriteLayer } from '../models/texture-pack';
 
 @Component({
   selector: 'app-sprite-canvas',
@@ -100,18 +100,104 @@ import { Rect } from '../models/texture-pack';
         </div>
       </div>
 
+      <!-- Crisp screen-space bounding box & corner handles around the imported layer -->
+      @if (store.importLayer(); as layer) {
+        @if (!store.compareOriginal()) {
+          <div
+            class="absolute pointer-events-none border-2 border-dashed border-emerald-400 shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
+            [style.left.px]="layerOverlayRect().left"
+            [style.top.px]="layerOverlayRect().top"
+            [style.width.px]="layerOverlayRect().width"
+            [style.height.px]="layerOverlayRect().height"
+            [style.transform]="'rotate(' + layer.rotation + 'deg)'"
+          >
+            <span class="absolute -top-6 left-0 px-1.5 py-0.5 text-[10px] font-medium leading-none rounded bg-emerald-500 text-slate-950 whitespace-nowrap shadow-sm">
+              Imagen importada · arrastra una esquina para escalar
+            </span>
+            @for (h of cornerHandles; track h.id) {
+              <button
+                type="button"
+                class="pointer-events-auto absolute w-6 h-6 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center bg-transparent border-0 p-0 group"
+                [style.left]="h.left"
+                [style.top]="h.top"
+                [style.cursor]="h.cursor"
+                [title]="'Arrastra para cambiar el tamaño (' + h.label + ')'"
+                (pointerdown)="startLayerResize($event, h.sx, h.sy, false)"
+              >
+                <span class="w-3 h-3 rounded-[2px] bg-white border-2 border-emerald-500 shadow-sm transition-transform group-hover:scale-125"></span>
+              </button>
+            }
+          </div>
+        }
+      }
+
+      <!-- Subtle outline when a persisted image layer (already applied) is active -->
+      @if (!store.importLayer() && !store.compareOriginal() && activePersistedImageLayer(); as imgLayer) {
+        @if (imgLayer.visible) {
+          <div
+            class="absolute pointer-events-none border border-dashed border-sky-400/80 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+            [style.left.px]="persistedLayerOverlayRect().left"
+            [style.top.px]="persistedLayerOverlayRect().top"
+            [style.width.px]="persistedLayerOverlayRect().width"
+            [style.height.px]="persistedLayerOverlayRect().height"
+            [style.transform]="'rotate(' + imgLayer.rotation + 'deg)'"
+          >
+            <div class="absolute -top-6 left-0 flex items-center gap-1 whitespace-nowrap">
+              <span class="px-1.5 py-0.5 text-[10px] font-medium leading-none rounded bg-sky-500/90 text-slate-950 max-w-[140px] truncate shadow-sm">
+                Capa: {{ imgLayer.name }}
+              </span>
+              <button
+                type="button"
+                class="pointer-events-auto px-1.5 py-0.5 text-[10px] font-medium leading-none rounded bg-[#15181F]/95 border border-sky-400/60 text-sky-200 hover:bg-sky-500/20 shadow-sm cursor-pointer"
+                title="Mover, escalar, rotar o quitar fondo de esta capa"
+                (pointerdown)="$event.stopPropagation()"
+                (click)="store.editLayerTransform(imgLayer.id)"
+              >
+                Mover
+              </button>
+            </div>
+            @for (h of cornerHandles; track h.id) {
+              <button
+                type="button"
+                class="pointer-events-auto absolute w-6 h-6 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center bg-transparent border-0 p-0 group"
+                [style.left]="h.left"
+                [style.top]="h.top"
+                [style.cursor]="h.cursor"
+                [title]="'Arrastra para cambiar el tamaño de esta capa'"
+                (pointerdown)="startLayerResize($event, h.sx, h.sy, true)"
+              >
+                <span class="w-2.5 h-2.5 rounded-[2px] bg-white border-2 border-sky-400 shadow-sm transition-transform group-hover:scale-125"></span>
+              </button>
+            }
+          </div>
+        }
+      }
+
       @if (store.activeSprite(); as sp) {
-        <div class="absolute bottom-3 left-3 flex items-center gap-3 px-2.5 py-1.5 rounded-md bg-[#15181F]/90 border border-white/10 text-[11px] text-slate-300 font-mono tabular-nums pointer-events-none backdrop-blur-sm">
-          <span>{{ sp.width }}×{{ sp.height }} px</span>
-          <span class="text-white/20">·</span>
-          <span>{{ zoomPercent() }}%</span>
+        <div class="absolute bottom-3 left-3 flex items-center gap-2.5 px-2.5 py-1.5 rounded-md bg-[#15181F]/90 border border-white/10 text-[11px] text-slate-300 font-mono tabular-nums backdrop-blur-sm">
+          <span class="pointer-events-none">{{ sp.width }}×{{ sp.height }} px</span>
+          <span class="text-white/20 pointer-events-none">·</span>
+          <span class="pointer-events-none">{{ zoomPercent() }}%</span>
           @if (cursorPos(); as cp) {
-            <span class="text-white/20">·</span>
-            <span>X {{ floor(cp.x) }} Y {{ floor(cp.y) }}</span>
+            <span class="text-white/20 pointer-events-none">·</span>
+            <span class="pointer-events-none">X {{ floor(cp.x) }} Y {{ floor(cp.y) }}</span>
+          }
+          @if (!store.importLayer() && activePersistedImageLayer(); as imgLayer) {
+            <span class="text-white/20 pointer-events-none">·</span>
+            <button
+              type="button"
+              class="flex items-center gap-1 text-sky-300 hover:text-sky-200 font-sans font-medium whitespace-nowrap cursor-pointer"
+              title="Mover, escalar, rotar o quitar fondo de esta capa sin afectar la original"
+              (pointerdown)="$event.stopPropagation()"
+              (click)="store.editLayerTransform(imgLayer.id)"
+            >
+              <mat-icon class="!text-[13px] !w-3.5 !h-3.5">open_with</mat-icon>
+              <span>Mover capa</span>
+            </button>
           }
           @if (store.compareOriginal()) {
-            <span class="text-white/20">·</span>
-            <span class="text-amber-300 font-sans font-medium">Viendo original</span>
+            <span class="text-white/20 pointer-events-none">·</span>
+            <span class="text-amber-300 font-sans font-medium pointer-events-none">Viendo original</span>
           }
         </div>
       }
@@ -247,18 +333,45 @@ import { Rect } from '../models/texture-pack';
               </label>
             }
 
-            <label class="flex items-center gap-1.5 text-[11px] text-slate-300 whitespace-nowrap shrink-0">
+            <div class="flex items-center gap-1 text-[11px] text-slate-300 whitespace-nowrap shrink-0">
               <span>Escala</span>
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded border border-white/12 hover:bg-white/10 text-slate-200 cursor-pointer"
+                title="Reducir tamaño"
+                (click)="nudgeLayerScale(0.9)"
+              >
+                <mat-icon class="!text-[13px] !w-3.5 !h-3.5">remove</mat-icon>
+              </button>
               <input
                 type="range"
-                min="5"
-                max="400"
-                class="studio-range w-20"
+                min="1"
+                [max]="layerScaleSliderMax()"
+                step="1"
+                class="studio-range w-24"
                 [value]="layerScalePercent()"
                 (input)="onLayerScale($event)"
               />
-              <span class="font-mono tabular-nums w-9 text-right">{{ layerScalePercent() }}%</span>
-            </label>
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded border border-white/12 hover:bg-white/10 text-slate-200 cursor-pointer"
+                title="Aumentar tamaño"
+                (click)="nudgeLayerScale(1.1)"
+              >
+                <mat-icon class="!text-[13px] !w-3.5 !h-3.5">add</mat-icon>
+              </button>
+              <div class="flex items-center bg-[#0E1014] border border-white/12 rounded px-1">
+                <input
+                  type="number"
+                  min="1"
+                  max="2000"
+                  class="w-11 bg-transparent text-[11px] font-mono tabular-nums text-right text-slate-100 outline-none"
+                  [value]="layerScalePercent()"
+                  (change)="onLayerScale($event)"
+                />
+                <span class="text-[10px] text-slate-500 pl-0.5">%</span>
+              </div>
+            </div>
 
             <label class="flex items-center gap-1.5 text-[11px] text-slate-300 whitespace-nowrap shrink-0">
               <span>Giro</span>
@@ -307,6 +420,16 @@ import { Rect } from '../models/texture-pack';
               <input
                 type="checkbox"
                 class="accent-emerald-500"
+                [checked]="layer.dimOriginal"
+                (change)="onLayerDimToggle($event)"
+              />
+              <span>Atenuar original</span>
+            </label>
+
+            <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer whitespace-nowrap shrink-0">
+              <input
+                type="checkbox"
+                class="accent-emerald-500"
                 [checked]="layer.replaceBelow"
                 (change)="onLayerReplaceToggle($event)"
               />
@@ -331,11 +454,31 @@ export class SpriteCanvas {
   readonly isPanning = signal<boolean>(false);
   readonly spaceHeld = signal<boolean>(false);
 
+  readonly cornerHandles: { id: string; sx: number; sy: number; left: string; top: string; cursor: string; label: string }[] = [
+    { id: 'nw', sx: -1, sy: -1, left: '0%', top: '0%', cursor: 'nwse-resize', label: 'superior izquierda' },
+    { id: 'ne', sx: 1, sy: -1, left: '100%', top: '0%', cursor: 'nesw-resize', label: 'superior derecha' },
+    { id: 'sw', sx: -1, sy: 1, left: '0%', top: '100%', cursor: 'nesw-resize', label: 'inferior izquierda' },
+    { id: 'se', sx: 1, sy: 1, left: '100%', top: '100%', cursor: 'nwse-resize', label: 'inferior derecha' },
+  ];
+
   private isDrawing = false;
   private dragStart: { x: number; y: number } | null = null;
   private lastPointer: { x: number; y: number } | null = null;
   private panOrigin: { x: number; y: number; px: number; py: number } | null = null;
   private layerDragOrigin: { x: number; y: number; lx: number; ly: number } | null = null;
+  private layerResizeOrigin: {
+    sx: number;
+    sy: number;
+    anchorX: number;
+    anchorY: number;
+    centerX: number;
+    centerY: number;
+    rotation: number;
+    startScale: number;
+    startDistFromCenter: number;
+    naturalWidth: number;
+    naturalHeight: number;
+  } | null = null;
   private dragRect = signal<Rect | null>(null);
   private lastFittedSpriteId = '';
 
@@ -382,12 +525,59 @@ export class SpriteCanvas {
 
   readonly layerScalePercent = computed<number>(() => {
     const layer = this.store.importLayer();
-    return layer ? Math.round(layer.scale * 100) : 100;
+    return layer ? Math.max(1, Math.round(layer.scale * 100)) : 100;
+  });
+
+  readonly layerScaleSliderMax = computed<number>(() => {
+    const pct = this.layerScalePercent();
+    return Math.max(300, Math.ceil((pct + 50) / 100) * 100);
+  });
+
+  readonly layerOverlayRect = computed<{ left: number; top: number; width: number; height: number }>(() => {
+    const layer = this.store.importLayer();
+    if (!layer) {
+      return { left: 0, top: 0, width: 0, height: 0 };
+    }
+    const z = this.store.zoom();
+    const width = Math.max(12, layer.naturalWidth * layer.scale * z);
+    const height = Math.max(12, layer.naturalHeight * layer.scale * z);
+    const cx = this.panX() + layer.x * z;
+    const cy = this.panY() + layer.y * z;
+    return {
+      left: cx - width / 2,
+      top: cy - height / 2,
+      width,
+      height,
+    };
+  });
+
+  readonly activePersistedImageLayer = computed<SpriteLayer | null>(() => {
+    const l = this.store.activeLayer();
+    return l && l.kind === 'image' ? l : null;
+  });
+
+  readonly persistedLayerOverlayRect = computed<{ left: number; top: number; width: number; height: number }>(() => {
+    const layer = this.activePersistedImageLayer();
+    if (!layer) {
+      return { left: 0, top: 0, width: 0, height: 0 };
+    }
+    const z = this.store.zoom();
+    const width = Math.max(12, layer.canvas.width * layer.scale * z);
+    const height = Math.max(12, layer.canvas.height * layer.scale * z);
+    const cx = this.panX() + layer.x * z;
+    const cy = this.panY() + layer.y * z;
+    return {
+      left: cx - width / 2,
+      top: cy - height / 2,
+      width,
+      height,
+    };
   });
 
   constructor() {
     effect(() => {
       this.store.spriteRevision();
+      this.store.layersRevision();
       this.store.activeSpriteId();
       this.store.compareOriginal();
       this.store.importLayer();
@@ -451,9 +641,12 @@ export class SpriteCanvas {
     if (!dc) {
       return;
     }
+    const layer = this.store.importLayer();
     const src = this.store.compareOriginal()
       ? this.store.getActiveOriginalCanvas()
-      : this.store.getActiveSpriteCanvas();
+      : layer?.editingLayerId
+        ? this.store.getCompositeCanvasWithoutLayer(layer.editingLayerId)
+        : this.store.getActiveSpriteCanvas();
     if (!src) {
       return;
     }
@@ -467,9 +660,13 @@ export class SpriteCanvas {
     }
     ctx.clearRect(0, 0, dc.width, dc.height);
 
-    const layer = this.store.importLayer();
     if (!layer || !layer.replaceBelow || this.store.compareOriginal()) {
+      ctx.save();
+      if (layer && layer.dimOriginal && !this.store.compareOriginal()) {
+        ctx.globalAlpha = 0.28;
+      }
       ctx.drawImage(src, 0, 0);
+      ctx.restore();
     }
 
     if (layer && !this.store.compareOriginal()) {
@@ -524,6 +721,16 @@ export class SpriteCanvas {
     }
 
     const pt = this.toSpriteCoords(ev);
+
+    // Alt + Click samples the exact visible color anywhere (even over an imported image layer!)
+    if (ev.altKey) {
+      const dcCtx = this.displayCanvasRef()?.nativeElement.getContext('2d');
+      if (dcCtx) {
+        void this.pickColorAt(dcCtx, pt.x, pt.y);
+        return;
+      }
+    }
+
     const layer = this.store.importLayer();
     if (layer) {
       if (layer.mode === 'erase-bg') {
@@ -561,35 +768,57 @@ export class SpriteCanvas {
       this.store.compareOriginal.set(false);
     }
 
-    const canvas = this.store.getActiveSpriteCanvas();
-    if (!canvas) {
+    if (this.store.activeTool() === 'eyedropper') {
+      const dcCtx = this.displayCanvasRef()?.nativeElement.getContext('2d');
+      if (dcCtx) {
+        void this.pickColorAt(dcCtx, pt.x, pt.y);
+      }
       return;
     }
-    const ctx = canvas.getContext('2d');
+
+    const targetLayer = this.store.getActiveLayerRef();
+    if (!targetLayer) {
+      return;
+    }
+    if (!targetLayer.visible) {
+      this.store.showToast(`La capa "${targetLayer.name}" está oculta. Activa su visibilidad para editarla.`, 'info');
+      return;
+    }
+    const ctx = targetLayer.canvas.getContext('2d');
     if (!ctx) {
       return;
     }
 
-    if (ev.altKey || this.store.activeTool() === 'eyedropper') {
-      this.pickColorAt(ctx, pt.x, pt.y);
-      return;
-    }
+    const lpt = this.toSpriteLayerCoords(pt, targetLayer);
+    const scaleFactor = targetLayer.kind === 'image' ? Math.max(0.05, targetLayer.scale) : 1;
 
     const tool = this.store.activeTool();
     const opts = this.store.toolOptions();
     const rgba = hexToRgba(this.store.primaryColor(), opts.brushOpacity / 100);
 
     if (tool === 'fill') {
+      if (lpt.x < 0 || lpt.y < 0 || lpt.x >= targetLayer.canvas.width || lpt.y >= targetLayer.canvas.height) {
+        if (targetLayer.kind === 'image') {
+          this.store.showToast(`Haz clic dentro de la capa "${targetLayer.name}".`, 'info');
+        }
+        return;
+      }
       this.store.pushUndoSnapshot();
-      applyFloodFill(ctx, pt.x, pt.y, rgba, opts.tolerance, opts.contiguous, opts.fillMode === 'erase');
-      this.store.commitActiveSpriteChanges(true);
+      applyFloodFill(ctx, lpt.x, lpt.y, rgba, opts.tolerance, opts.contiguous, opts.fillMode === 'erase');
+      this.store.recompositeActiveSprite(true);
       return;
     }
 
     if (tool === 'remove-bg') {
+      if (lpt.x < 0 || lpt.y < 0 || lpt.x >= targetLayer.canvas.width || lpt.y >= targetLayer.canvas.height) {
+        if (targetLayer.kind === 'image') {
+          this.store.showToast(`Haz clic dentro de la capa "${targetLayer.name}".`, 'info');
+        }
+        return;
+      }
       this.store.pushUndoSnapshot();
-      applyFloodFill(ctx, pt.x, pt.y, rgba, opts.tolerance, opts.contiguous, true);
-      this.store.commitActiveSpriteChanges(true);
+      applyFloodFill(ctx, lpt.x, lpt.y, rgba, opts.tolerance, opts.contiguous, true);
+      this.store.recompositeActiveSprite(true);
       return;
     }
 
@@ -602,20 +831,23 @@ export class SpriteCanvas {
 
     this.store.pushUndoSnapshot();
     this.isDrawing = true;
-    this.lastPointer = pt;
+    this.lastPointer = lpt;
     vp.setPointerCapture(ev.pointerId);
 
+    const effBrush = Math.max(1, opts.brushSize / scaleFactor);
+    const effBlock = Math.max(2, Math.round(opts.pixelBlockSize / scaleFactor));
+
     if (tool === 'brush') {
-      stampBrush(ctx, pt.x, pt.y, opts.brushSize, rgba, opts.brushHardness, false);
+      stampBrush(ctx, lpt.x, lpt.y, effBrush, rgba, opts.brushHardness, false);
     } else if (tool === 'eraser') {
-      stampBrush(ctx, pt.x, pt.y, opts.brushSize, rgba, opts.eraserMode, true);
+      stampBrush(ctx, lpt.x, lpt.y, effBrush, rgba, opts.eraserMode, true);
     } else if (tool === 'pixelate') {
-      applyPixelateBrush(ctx, pt.x, pt.y, opts.brushSize, opts.pixelBlockSize);
+      applyPixelateBrush(ctx, lpt.x, lpt.y, effBrush, effBlock);
     } else if (tool === 'blur') {
-      applyBlurBrush(ctx, pt.x, pt.y, opts.brushSize, opts.blurRadius, opts.blurStrength);
+      applyBlurBrush(ctx, lpt.x, lpt.y, effBrush, opts.blurRadius, opts.blurStrength);
     }
+    this.store.recompositeActiveSprite(false);
     this.renderDisplay();
-    this.store.commitActiveSpriteChanges(false);
   }
 
   onPointerMove(ev: PointerEvent): void {
@@ -625,6 +857,40 @@ export class SpriteCanvas {
     if (this.isPanning() && this.panOrigin) {
       this.panX.set(this.panOrigin.px + (ev.clientX - this.panOrigin.x));
       this.panY.set(this.panOrigin.py + (ev.clientY - this.panOrigin.y));
+      return;
+    }
+
+    if (this.layerResizeOrigin) {
+      const r = this.layerResizeOrigin;
+      if (ev.altKey) {
+        const dist = Math.hypot(pt.x - r.centerX, pt.y - r.centerY);
+        const ratio = r.startDistFromCenter > 0.01 ? dist / r.startDistFromCenter : 1;
+        const nextScale = Math.max(0.01, Math.min(20, r.startScale * ratio));
+        this.store.updateImportLayer({ scale: nextScale, x: r.centerX, y: r.centerY });
+      } else {
+        const rad = (r.rotation * Math.PI) / 180;
+        const ux = Math.cos(rad);
+        const uy = Math.sin(rad);
+        const vx = -Math.sin(rad);
+        const vy = Math.cos(rad);
+        const dx = pt.x - r.anchorX;
+        const dy = pt.y - r.anchorY;
+        const projU = dx * ux + dy * uy;
+        const projV = dx * vx + dy * vy;
+        const diagSq = r.naturalWidth * r.naturalWidth + r.naturalHeight * r.naturalHeight;
+        const rawScale =
+          diagSq > 0
+            ? (projU * r.sx * r.naturalWidth + projV * r.sy * r.naturalHeight) / diagSq
+            : r.startScale;
+        const nextScale = Math.max(0.01, Math.min(20, rawScale));
+        const newHw = (r.naturalWidth * nextScale) / 2;
+        const newHh = (r.naturalHeight * nextScale) / 2;
+        this.store.updateImportLayer({
+          scale: nextScale,
+          x: r.anchorX + ux * (r.sx * newHw) + vx * (r.sy * newHh),
+          y: r.anchorY + uy * (r.sx * newHw) + vy * (r.sy * newHh),
+        });
+      }
       return;
     }
 
@@ -669,38 +935,45 @@ export class SpriteCanvas {
       return;
     }
 
-    const canvas = this.store.getActiveSpriteCanvas();
-    if (!canvas) {
+    const targetLayer = this.store.getActiveLayerRef();
+    if (!targetLayer || !targetLayer.visible) {
       return;
     }
-    const ctx = canvas.getContext('2d');
+    const ctx = targetLayer.canvas.getContext('2d');
     if (!ctx) {
       return;
     }
 
+    const lpt = this.toSpriteLayerCoords(pt, targetLayer);
+    const scaleFactor = targetLayer.kind === 'image' ? Math.max(0.05, targetLayer.scale) : 1;
     const tool = this.store.activeTool();
     const opts = this.store.toolOptions();
     const rgba = hexToRgba(this.store.primaryColor(), opts.brushOpacity / 100);
+    const effBrush = Math.max(1, opts.brushSize / scaleFactor);
+    const effBlock = Math.max(2, Math.round(opts.pixelBlockSize / scaleFactor));
 
     if (tool === 'brush') {
-      drawBrushLine(ctx, this.lastPointer.x, this.lastPointer.y, pt.x, pt.y, opts.brushSize, rgba, opts.brushHardness, false);
+      drawBrushLine(ctx, this.lastPointer.x, this.lastPointer.y, lpt.x, lpt.y, effBrush, rgba, opts.brushHardness, false);
     } else if (tool === 'eraser') {
-      drawBrushLine(ctx, this.lastPointer.x, this.lastPointer.y, pt.x, pt.y, opts.brushSize, rgba, opts.eraserMode, true);
+      drawBrushLine(ctx, this.lastPointer.x, this.lastPointer.y, lpt.x, lpt.y, effBrush, rgba, opts.eraserMode, true);
     } else if (tool === 'pixelate') {
-      applyPixelateBrush(ctx, pt.x, pt.y, opts.brushSize, opts.pixelBlockSize);
+      applyPixelateBrush(ctx, lpt.x, lpt.y, effBrush, effBlock);
     } else if (tool === 'blur') {
-      applyBlurBrush(ctx, pt.x, pt.y, opts.brushSize, opts.blurRadius, opts.blurStrength);
+      applyBlurBrush(ctx, lpt.x, lpt.y, effBrush, opts.blurRadius, opts.blurStrength);
     }
 
-    this.lastPointer = pt;
+    this.lastPointer = lpt;
+    this.store.recompositeActiveSprite(false);
     this.renderDisplay();
-    this.store.commitActiveSpriteChanges(false);
   }
 
   onGlobalPointerUp(): void {
     if (this.isPanning()) {
       this.isPanning.set(false);
       this.panOrigin = null;
+    }
+    if (this.layerResizeOrigin) {
+      this.layerResizeOrigin = null;
     }
     if (this.layerDragOrigin) {
       this.layerDragOrigin = null;
@@ -710,18 +983,32 @@ export class SpriteCanvas {
       this.dragStart = null;
       this.dragRect.set(null);
       if (r && r.w > 0 && r.h > 0) {
-        const canvas = this.store.getActiveSpriteCanvas();
-        const ctx = canvas?.getContext('2d');
-        if (ctx) {
+        const targetLayer = this.store.getActiveLayerRef();
+        const ctx = targetLayer?.canvas.getContext('2d');
+        if (targetLayer && ctx) {
           this.store.pushUndoSnapshot();
+          ctx.save();
+          if (targetLayer.kind === 'image') {
+            // Map sprite-space rectangle into the layer's local canvas space
+            const s = Math.max(0.01, targetLayer.scale);
+            ctx.translate(targetLayer.canvas.width / 2, targetLayer.canvas.height / 2);
+            ctx.scale(1 / s, 1 / s);
+            ctx.rotate((-targetLayer.rotation * Math.PI) / 180);
+            ctx.translate(-targetLayer.x, -targetLayer.y);
+          }
           if (this.store.toolOptions().rectEraseMode === 'fill-color') {
             const c = hexToRgba(this.store.primaryColor(), this.store.toolOptions().brushOpacity / 100);
             ctx.fillStyle = `rgba(${c.r},${c.g},${c.b},${(c.a / 255).toFixed(3)})`;
             ctx.fillRect(r.x, r.y, r.w, r.h);
-          } else {
+          } else if (targetLayer.kind === 'base') {
             ctx.clearRect(r.x, r.y, r.w, r.h);
+          } else {
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = '#000';
+            ctx.fillRect(r.x, r.y, r.w, r.h);
           }
-          this.store.commitActiveSpriteChanges(true);
+          ctx.restore();
+          this.store.recompositeActiveSprite(true);
         }
       }
     }
@@ -729,12 +1016,12 @@ export class SpriteCanvas {
       this.isDrawing = false;
       this.lastPointer = null;
       if (!this.store.importLayer()) {
-        this.store.commitActiveSpriteChanges(true);
+        this.store.recompositeActiveSprite(true);
       }
     }
   }
 
-  private pickColorAt(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  private async pickColorAt(ctx: CanvasRenderingContext2D, x: number, y: number): Promise<void> {
     const px = Math.floor(x);
     const py = Math.floor(y);
     if (px < 0 || py < 0 || px >= ctx.canvas.width || py >= ctx.canvas.height) {
@@ -747,7 +1034,11 @@ export class SpriteCanvas {
     }
     const hex = rgbaToHex(d[0], d[1], d[2]);
     this.store.setPrimaryColor(hex);
-    this.store.showToast(`Color capturado: ${hex}`, 'info');
+    const copied = await this.store.copyColorToClipboard(hex);
+    this.store.showToast(
+      copied ? `Color copiado: ${hex}` : `Color capturado: ${hex}`,
+      copied ? 'success' : 'info'
+    );
   }
 
   onKeyDown(ev: KeyboardEvent): void {
@@ -783,15 +1074,25 @@ export class SpriteCanvas {
 
     const k = ev.key.toLowerCase();
     if (k === 'b') this.store.activeTool.set('brush');
-    else if (k === 'e') this.store.activeTool.set('eraser');
-    else if (k === 'x') this.store.activeTool.set('rect-erase');
-    else if (k === 'w') this.store.activeTool.set('remove-bg');
-    else if (k === 'g') this.store.activeTool.set('fill');
-    else if (k === 'i') this.store.activeTool.set('eyedropper');
+    else if (k === 'e') {
+      this.store.activeTool.set('eraser');
+      if (this.store.importLayer()) this.store.updateImportLayer({ mode: 'erase-brush' });
+    } else if (k === 'x') this.store.activeTool.set('rect-erase');
+    else if (k === 'w') {
+      this.store.activeTool.set('remove-bg');
+      if (this.store.importLayer()) this.store.updateImportLayer({ mode: 'erase-bg' });
+    } else if (k === 'g') {
+      this.store.activeTool.set('fill');
+      if (this.store.importLayer() && this.store.toolOptions().fillMode === 'erase') {
+        this.store.updateImportLayer({ mode: 'erase-bg' });
+      }
+    } else if (k === 'i') this.store.activeTool.set('eyedropper');
     else if (k === 'p') this.store.activeTool.set('pixelate');
     else if (k === 'u') this.store.activeTool.set('blur');
-    else if (k === 'h') this.store.activeTool.set('pan');
-    else if (k === '[') {
+    else if (k === 'h') {
+      this.store.activeTool.set('pan');
+      if (this.store.importLayer()) this.store.updateImportLayer({ mode: 'move' });
+    } else if (k === '[') {
       this.store.updateToolOption('brushSize', Math.max(1, this.store.toolOptions().brushSize - 2));
     } else if (k === ']') {
       this.store.updateToolOption('brushSize', Math.min(64, this.store.toolOptions().brushSize + 2));
@@ -822,9 +1123,67 @@ export class SpriteCanvas {
     }
   }
 
+  startLayerResize(ev: PointerEvent, sx: number, sy: number, fromPersisted: boolean): void {
+    ev.stopPropagation();
+    ev.preventDefault();
+    if (ev.button !== 0) {
+      return;
+    }
+    if (fromPersisted) {
+      const persisted = this.activePersistedImageLayer();
+      if (!persisted) {
+        return;
+      }
+      this.store.editLayerTransform(persisted.id);
+    }
+    const layer = this.store.importLayer();
+    const vp = this.viewportRef()?.nativeElement;
+    if (!layer || !vp) {
+      return;
+    }
+    const pt = this.toSpriteCoords(ev);
+    const rad = (layer.rotation * Math.PI) / 180;
+    const ux = Math.cos(rad);
+    const uy = Math.sin(rad);
+    const vx = -Math.sin(rad);
+    const vy = Math.cos(rad);
+    const hw = (layer.naturalWidth * layer.scale) / 2;
+    const hh = (layer.naturalHeight * layer.scale) / 2;
+    const anchorX = layer.x + ux * (-sx * hw) + vx * (-sy * hh);
+    const anchorY = layer.y + uy * (-sx * hw) + vy * (-sy * hh);
+
+    this.layerResizeOrigin = {
+      sx,
+      sy,
+      anchorX,
+      anchorY,
+      centerX: layer.x,
+      centerY: layer.y,
+      rotation: layer.rotation,
+      startScale: layer.scale,
+      startDistFromCenter: Math.hypot(pt.x - layer.x, pt.y - layer.y),
+      naturalWidth: layer.naturalWidth,
+      naturalHeight: layer.naturalHeight,
+    };
+    vp.setPointerCapture(ev.pointerId);
+  }
+
+  nudgeLayerScale(factor: number): void {
+    const layer = this.store.importLayer();
+    if (!layer) {
+      return;
+    }
+    const next = Math.max(0.01, Math.min(20, layer.scale * factor));
+    this.store.updateImportLayer({ scale: next });
+  }
+
   onLayerScale(ev: Event): void {
     const val = Number((ev.target as HTMLInputElement).value);
-    this.store.updateImportLayer({ scale: val / 100 });
+    if (!Number.isFinite(val)) {
+      return;
+    }
+    const clamped = Math.max(1, Math.min(2000, val));
+    this.store.updateImportLayer({ scale: clamped / 100 });
   }
 
   onLayerRotate(ev: Event): void {
@@ -835,6 +1194,11 @@ export class SpriteCanvas {
   onLayerOpacity(ev: Event): void {
     const val = Number((ev.target as HTMLInputElement).value);
     this.store.updateImportLayer({ opacity: val });
+  }
+
+  onLayerDimToggle(ev: Event): void {
+    const checked = (ev.target as HTMLInputElement).checked;
+    this.store.updateImportLayer({ dimOriginal: checked });
   }
 
   onLayerReplaceToggle(ev: Event): void {
@@ -857,17 +1221,36 @@ export class SpriteCanvas {
     if (!layer) {
       return { x: 0, y: 0 };
     }
-    const dx = pt.x - layer.x;
-    const dy = pt.y - layer.y;
-    const rad = (-layer.rotation * Math.PI) / 180;
+    return this.inverseTransformPoint(pt, layer.x, layer.y, layer.rotation, layer.scale, layer.naturalWidth, layer.naturalHeight);
+  }
+
+  private toSpriteLayerCoords(pt: { x: number; y: number }, layer: SpriteLayer): { x: number; y: number } {
+    if (layer.kind === 'base') {
+      return pt;
+    }
+    return this.inverseTransformPoint(pt, layer.x, layer.y, layer.rotation, layer.scale, layer.canvas.width, layer.canvas.height);
+  }
+
+  private inverseTransformPoint(
+    pt: { x: number; y: number },
+    x: number,
+    y: number,
+    rotation: number,
+    scale: number,
+    width: number,
+    height: number
+  ): { x: number; y: number } {
+    const dx = pt.x - x;
+    const dy = pt.y - y;
+    const rad = (-rotation * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
     const rx = dx * cos - dy * sin;
     const ry = dx * sin + dy * cos;
-    const s = Math.max(0.01, layer.scale);
+    const s = Math.max(0.01, scale);
     return {
-      x: rx / s + layer.naturalWidth / 2,
-      y: ry / s + layer.naturalHeight / 2,
+      x: rx / s + width / 2,
+      y: ry / s + height / 2,
     };
   }
 }

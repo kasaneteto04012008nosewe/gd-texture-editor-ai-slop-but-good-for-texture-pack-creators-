@@ -90,7 +90,21 @@ export type BgMode = 'dark' | 'light' | 'magenta' | 'black' | 'green';
 
 export type ImportLayerMode = 'move' | 'erase-bg' | 'erase-brush';
 
+export interface SpriteLayer {
+  id: string;
+  name: string;
+  kind: 'base' | 'image';
+  canvas: HTMLCanvasElement;
+  visible: boolean;
+  opacity: number;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+}
+
 export interface ImportLayerState {
+  editingLayerId?: string;
   canvas: HTMLCanvasElement;
   fileName: string;
   x: number;
@@ -99,6 +113,7 @@ export interface ImportLayerState {
   rotation: number;
   opacity: number;
   replaceBelow: boolean;
+  dimOriginal: boolean;
   mode: ImportLayerMode;
   naturalWidth: number;
   naturalHeight: number;

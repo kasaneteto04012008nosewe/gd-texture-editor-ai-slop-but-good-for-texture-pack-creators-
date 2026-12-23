@@ -15,6 +15,26 @@ import { BgMode } from '../models/texture-pack';
     <div class="flex items-center gap-3 shrink-0">
       <span class="text-xs font-semibold text-slate-100 whitespace-nowrap">{{ toolLabel() }}</span>
       <span class="h-4 w-px bg-white/10"></span>
+      @if (store.importLayer(); as imp) {
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 whitespace-nowrap">
+          <mat-icon class="!text-[13px] !w-3.5 !h-3.5">layers</mat-icon>
+          <span class="max-w-[120px] truncate">{{ imp.fileName }}</span>
+        </span>
+      } @else if (store.activeLayer(); as al) {
+        <span
+          class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded border whitespace-nowrap"
+          [class.bg-sky-500/15]="al.kind === 'image'"
+          [class.text-sky-300]="al.kind === 'image'"
+          [class.border-sky-400/35]="al.kind === 'image'"
+          [class.bg-white/[0.04]]="al.kind === 'base'"
+          [class.text-slate-300]="al.kind === 'base'"
+          [class.border-white/10]="al.kind === 'base'"
+        >
+          <mat-icon class="!text-[13px] !w-3.5 !h-3.5">layers</mat-icon>
+          <span class="max-w-[120px] truncate">{{ al.name }}</span>
+        </span>
+      }
+      <span class="h-4 w-px bg-white/10"></span>
 
       @if (store.activeTool() === 'brush' || store.activeTool() === 'eraser' || store.activeTool() === 'pixelate' || store.activeTool() === 'blur') {
         <label class="flex items-center gap-2 text-[11px] text-slate-300 whitespace-nowrap">
