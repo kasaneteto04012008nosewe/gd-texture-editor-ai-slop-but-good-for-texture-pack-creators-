@@ -515,8 +515,8 @@ export class PreviewInspector {
         ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity / 100));
         ctx.translate(layer.x, layer.y);
         ctx.rotate((layer.rotation * Math.PI) / 180);
-        const dw = layer.naturalWidth * layer.scale;
-        const dh = layer.naturalHeight * layer.scale;
+        const dw = layer.naturalWidth * layer.scaleX;
+        const dh = layer.naturalHeight * layer.scaleY;
         ctx.drawImage(layer.canvas, -dw / 2, -dh / 2, dw, dh);
         ctx.restore();
       }

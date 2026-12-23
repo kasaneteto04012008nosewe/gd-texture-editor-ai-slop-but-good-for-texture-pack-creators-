@@ -112,19 +112,29 @@ import { Rect, SpriteLayer } from '../models/texture-pack';
             [style.transform]="'rotate(' + layer.rotation + 'deg)'"
           >
             <span class="absolute -top-6 left-0 px-1.5 py-0.5 text-[10px] font-medium leading-none rounded bg-emerald-500 text-slate-950 whitespace-nowrap shadow-sm">
-              Imagen importada · arrastra una esquina para escalar
+              Esquinas: escalar · Lados: estirar
             </span>
-            @for (h of cornerHandles; track h.id) {
+            @for (h of resizeHandles; track h.id) {
               <button
                 type="button"
-                class="pointer-events-auto absolute w-6 h-6 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center bg-transparent border-0 p-0 group"
+                class="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center bg-transparent border-0 p-0 group"
+                [class.w-6]="h.kind === 'corner' || h.sy === 0"
+                [class.h-6]="h.kind === 'corner' || h.sx === 0"
+                [class.w-10]="h.kind === 'side' && h.sx === 0"
+                [class.h-10]="h.kind === 'side' && h.sy === 0"
                 [style.left]="h.left"
                 [style.top]="h.top"
                 [style.cursor]="h.cursor"
-                [title]="'Arrastra para cambiar el tamaño (' + h.label + ')'"
+                [title]="h.title"
                 (pointerdown)="startLayerResize($event, h.sx, h.sy, false)"
               >
-                <span class="w-3 h-3 rounded-[2px] bg-white border-2 border-emerald-500 shadow-sm transition-transform group-hover:scale-125"></span>
+                @if (h.kind === 'corner') {
+                  <span class="w-3 h-3 rounded-[2px] bg-white border-2 border-emerald-500 shadow-sm transition-transform group-hover:scale-125"></span>
+                } @else if (h.sy === 0) {
+                  <span class="w-1.5 h-5 rounded-full bg-white border border-emerald-500 shadow-sm transition-transform group-hover:scale-110"></span>
+                } @else {
+                  <span class="w-5 h-1.5 rounded-full bg-white border border-emerald-500 shadow-sm transition-transform group-hover:scale-110"></span>
+                }
               </button>
             }
           </div>
@@ -149,24 +159,34 @@ import { Rect, SpriteLayer } from '../models/texture-pack';
               <button
                 type="button"
                 class="pointer-events-auto px-1.5 py-0.5 text-[10px] font-medium leading-none rounded bg-[#15181F]/95 border border-sky-400/60 text-sky-200 hover:bg-sky-500/20 shadow-sm cursor-pointer"
-                title="Mover, escalar, rotar o quitar fondo de esta capa"
+                title="Mover, escalar, estirar, rotar o quitar fondo de esta capa"
                 (pointerdown)="$event.stopPropagation()"
                 (click)="store.editLayerTransform(imgLayer.id)"
               >
                 Mover
               </button>
             </div>
-            @for (h of cornerHandles; track h.id) {
+            @for (h of resizeHandles; track h.id) {
               <button
                 type="button"
-                class="pointer-events-auto absolute w-6 h-6 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center bg-transparent border-0 p-0 group"
+                class="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center bg-transparent border-0 p-0 group"
+                [class.w-6]="h.kind === 'corner' || h.sy === 0"
+                [class.h-6]="h.kind === 'corner' || h.sx === 0"
+                [class.w-10]="h.kind === 'side' && h.sx === 0"
+                [class.h-10]="h.kind === 'side' && h.sy === 0"
                 [style.left]="h.left"
                 [style.top]="h.top"
                 [style.cursor]="h.cursor"
-                [title]="'Arrastra para cambiar el tamaño de esta capa'"
+                [title]="h.title"
                 (pointerdown)="startLayerResize($event, h.sx, h.sy, true)"
               >
-                <span class="w-2.5 h-2.5 rounded-[2px] bg-white border-2 border-sky-400 shadow-sm transition-transform group-hover:scale-125"></span>
+                @if (h.kind === 'corner') {
+                  <span class="w-2.5 h-2.5 rounded-[2px] bg-white border-2 border-sky-400 shadow-sm transition-transform group-hover:scale-125"></span>
+                } @else if (h.sy === 0) {
+                  <span class="w-1.5 h-4 rounded-full bg-white border border-sky-400 shadow-sm transition-transform group-hover:scale-110"></span>
+                } @else {
+                  <span class="w-4 h-1.5 rounded-full bg-white border border-sky-400 shadow-sm transition-transform group-hover:scale-110"></span>
+                }
               </button>
             }
           </div>
@@ -334,43 +354,83 @@ import { Rect, SpriteLayer } from '../models/texture-pack';
             }
 
             <div class="flex items-center gap-1 text-[11px] text-slate-300 whitespace-nowrap shrink-0">
-              <span>Escala</span>
               <button
                 type="button"
-                class="w-5 h-5 flex items-center justify-center rounded border border-white/12 hover:bg-white/10 text-slate-200 cursor-pointer"
-                title="Reducir tamaño"
-                (click)="nudgeLayerScale(0.9)"
+                class="w-5 h-5 flex items-center justify-center rounded border transition-colors cursor-pointer"
+                [class.border-emerald-500/45]="lockAspect()"
+                [class.text-emerald-300]="lockAspect()"
+                [class.bg-emerald-500/10]="lockAspect()"
+                [class.border-white/12]="!lockAspect()"
+                [class.text-slate-400]="!lockAspect()"
+                [title]="lockAspect() ? 'Proporción bloqueada (clic para estirar ancho/alto por separado)' : 'Modo estiramiento libre (clic para bloquear proporción)'"
+                (click)="lockAspect.set(!lockAspect())"
               >
-                <mat-icon class="!text-[13px] !w-3.5 !h-3.5">remove</mat-icon>
+                <mat-icon class="!text-[13px] !w-3.5 !h-3.5">{{ lockAspect() ? 'link' : 'link_off' }}</mat-icon>
               </button>
-              <input
-                type="range"
-                min="1"
-                [max]="layerScaleSliderMax()"
-                step="1"
-                class="studio-range w-24"
-                [value]="layerScalePercent()"
-                (input)="onLayerScale($event)"
-              />
-              <button
-                type="button"
-                class="w-5 h-5 flex items-center justify-center rounded border border-white/12 hover:bg-white/10 text-slate-200 cursor-pointer"
-                title="Aumentar tamaño"
-                (click)="nudgeLayerScale(1.1)"
-              >
-                <mat-icon class="!text-[13px] !w-3.5 !h-3.5">add</mat-icon>
-              </button>
-              <div class="flex items-center bg-[#0E1014] border border-white/12 rounded px-1">
+              @if (lockAspect()) {
+                <span>Escala</span>
+                <button
+                  type="button"
+                  class="w-5 h-5 flex items-center justify-center rounded border border-white/12 hover:bg-white/10 text-slate-200 cursor-pointer"
+                  title="Reducir tamaño"
+                  (click)="nudgeLayerScale(0.9)"
+                >
+                  <mat-icon class="!text-[13px] !w-3.5 !h-3.5">remove</mat-icon>
+                </button>
                 <input
-                  type="number"
+                  type="range"
                   min="1"
-                  max="2000"
-                  class="w-11 bg-transparent text-[11px] font-mono tabular-nums text-right text-slate-100 outline-none"
+                  [max]="layerScaleSliderMax()"
+                  step="1"
+                  class="studio-range w-24"
                   [value]="layerScalePercent()"
-                  (change)="onLayerScale($event)"
+                  (input)="onLayerScale($event)"
                 />
-                <span class="text-[10px] text-slate-500 pl-0.5">%</span>
-              </div>
+                <button
+                  type="button"
+                  class="w-5 h-5 flex items-center justify-center rounded border border-white/12 hover:bg-white/10 text-slate-200 cursor-pointer"
+                  title="Aumentar tamaño"
+                  (click)="nudgeLayerScale(1.1)"
+                >
+                  <mat-icon class="!text-[13px] !w-3.5 !h-3.5">add</mat-icon>
+                </button>
+                <div class="flex items-center bg-[#0E1014] border border-white/12 rounded px-1">
+                  <input
+                    type="number"
+                    min="1"
+                    max="2000"
+                    class="w-11 bg-transparent text-[11px] font-mono tabular-nums text-right text-slate-100 outline-none"
+                    [value]="layerScalePercent()"
+                    (change)="onLayerScale($event)"
+                  />
+                  <span class="text-[10px] text-slate-500 pl-0.5">%</span>
+                </div>
+              } @else {
+                <span class="text-slate-400">Ancho</span>
+                <div class="flex items-center bg-[#0E1014] border border-white/12 rounded px-1">
+                  <input
+                    type="number"
+                    min="1"
+                    max="2000"
+                    class="w-11 bg-transparent text-[11px] font-mono tabular-nums text-right text-slate-100 outline-none"
+                    [value]="layerScaleXPercent()"
+                    (change)="onLayerAxisScale('x', $event)"
+                  />
+                  <span class="text-[10px] text-slate-500 pl-0.5">%</span>
+                </div>
+                <span class="text-slate-400 ml-1">Alto</span>
+                <div class="flex items-center bg-[#0E1014] border border-white/12 rounded px-1">
+                  <input
+                    type="number"
+                    min="1"
+                    max="2000"
+                    class="w-11 bg-transparent text-[11px] font-mono tabular-nums text-right text-slate-100 outline-none"
+                    [value]="layerScaleYPercent()"
+                    (change)="onLayerAxisScale('y', $event)"
+                  />
+                  <span class="text-[10px] text-slate-500 pl-0.5">%</span>
+                </div>
+              }
             </div>
 
             <label class="flex items-center gap-1.5 text-[11px] text-slate-300 whitespace-nowrap shrink-0">
@@ -402,7 +462,7 @@ import { Rect, SpriteLayer } from '../models/texture-pack';
               type="button"
               class="px-2 py-0.5 text-[11px] rounded border border-white/12 hover:bg-white/10 text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               (click)="store.fitImportLayer('contain')"
-              title="Encajar dentro del sprite"
+              title="Encajar dentro del sprite sin deformar"
             >
               Encajar
             </button>
@@ -411,9 +471,18 @@ import { Rect, SpriteLayer } from '../models/texture-pack';
               type="button"
               class="px-2 py-0.5 text-[11px] rounded border border-white/12 hover:bg-white/10 text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               (click)="store.fitImportLayer('cover')"
-              title="Cubrir todo el sprite"
+              title="Cubrir todo el sprite sin deformar"
             >
               Cubrir
+            </button>
+
+            <button
+              type="button"
+              class="px-2 py-0.5 text-[11px] rounded border border-emerald-500/35 hover:bg-emerald-500/15 text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              (click)="onStretchToSprite()"
+              title="Estirar la imagen para llenar exactamente todo el ancho y alto del sprite"
+            >
+              Estirar
             </button>
 
             <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer whitespace-nowrap shrink-0">
@@ -454,11 +523,26 @@ export class SpriteCanvas {
   readonly isPanning = signal<boolean>(false);
   readonly spaceHeld = signal<boolean>(false);
 
-  readonly cornerHandles: { id: string; sx: number; sy: number; left: string; top: string; cursor: string; label: string }[] = [
-    { id: 'nw', sx: -1, sy: -1, left: '0%', top: '0%', cursor: 'nwse-resize', label: 'superior izquierda' },
-    { id: 'ne', sx: 1, sy: -1, left: '100%', top: '0%', cursor: 'nesw-resize', label: 'superior derecha' },
-    { id: 'sw', sx: -1, sy: 1, left: '0%', top: '100%', cursor: 'nesw-resize', label: 'inferior izquierda' },
-    { id: 'se', sx: 1, sy: 1, left: '100%', top: '100%', cursor: 'nwse-resize', label: 'inferior derecha' },
+  readonly lockAspect = signal<boolean>(true);
+
+  readonly resizeHandles: {
+    id: string;
+    kind: 'corner' | 'side';
+    sx: number;
+    sy: number;
+    left: string;
+    top: string;
+    cursor: string;
+    title: string;
+  }[] = [
+    { id: 'nw', kind: 'corner', sx: -1, sy: -1, left: '0%', top: '0%', cursor: 'nwse-resize', title: 'Escalar (mantén Shift para estirar libre)' },
+    { id: 'ne', kind: 'corner', sx: 1, sy: -1, left: '100%', top: '0%', cursor: 'nesw-resize', title: 'Escalar (mantén Shift para estirar libre)' },
+    { id: 'sw', kind: 'corner', sx: -1, sy: 1, left: '0%', top: '100%', cursor: 'nesw-resize', title: 'Escalar (mantén Shift para estirar libre)' },
+    { id: 'se', kind: 'corner', sx: 1, sy: 1, left: '100%', top: '100%', cursor: 'nwse-resize', title: 'Escalar (mantén Shift para estirar libre)' },
+    { id: 'n', kind: 'side', sx: 0, sy: -1, left: '50%', top: '0%', cursor: 'ns-resize', title: 'Estirar alto' },
+    { id: 's', kind: 'side', sx: 0, sy: 1, left: '50%', top: '100%', cursor: 'ns-resize', title: 'Estirar alto' },
+    { id: 'w', kind: 'side', sx: -1, sy: 0, left: '0%', top: '50%', cursor: 'ew-resize', title: 'Estirar ancho' },
+    { id: 'e', kind: 'side', sx: 1, sy: 0, left: '100%', top: '50%', cursor: 'ew-resize', title: 'Estirar ancho' },
   ];
 
   private isDrawing = false;
@@ -474,8 +558,8 @@ export class SpriteCanvas {
     centerX: number;
     centerY: number;
     rotation: number;
-    startScale: number;
-    startDistFromCenter: number;
+    startScaleX: number;
+    startScaleY: number;
     naturalWidth: number;
     naturalHeight: number;
   } | null = null;
@@ -523,13 +607,23 @@ export class SpriteCanvas {
 
   readonly activeRectOverlay = computed<Rect | null>(() => this.dragRect() ?? this.store.selectionRect());
 
+  readonly layerScaleXPercent = computed<number>(() => {
+    const layer = this.store.importLayer();
+    return layer ? Math.max(1, Math.round(layer.scaleX * 100)) : 100;
+  });
+
+  readonly layerScaleYPercent = computed<number>(() => {
+    const layer = this.store.importLayer();
+    return layer ? Math.max(1, Math.round(layer.scaleY * 100)) : 100;
+  });
+
   readonly layerScalePercent = computed<number>(() => {
     const layer = this.store.importLayer();
-    return layer ? Math.max(1, Math.round(layer.scale * 100)) : 100;
+    return layer ? Math.max(1, Math.round(((layer.scaleX + layer.scaleY) / 2) * 100)) : 100;
   });
 
   readonly layerScaleSliderMax = computed<number>(() => {
-    const pct = this.layerScalePercent();
+    const pct = Math.max(this.layerScaleXPercent(), this.layerScaleYPercent());
     return Math.max(300, Math.ceil((pct + 50) / 100) * 100);
   });
 
@@ -539,8 +633,8 @@ export class SpriteCanvas {
       return { left: 0, top: 0, width: 0, height: 0 };
     }
     const z = this.store.zoom();
-    const width = Math.max(12, layer.naturalWidth * layer.scale * z);
-    const height = Math.max(12, layer.naturalHeight * layer.scale * z);
+    const width = Math.max(12, layer.naturalWidth * layer.scaleX * z);
+    const height = Math.max(12, layer.naturalHeight * layer.scaleY * z);
     const cx = this.panX() + layer.x * z;
     const cy = this.panY() + layer.y * z;
     return {
@@ -562,8 +656,8 @@ export class SpriteCanvas {
       return { left: 0, top: 0, width: 0, height: 0 };
     }
     const z = this.store.zoom();
-    const width = Math.max(12, layer.canvas.width * layer.scale * z);
-    const height = Math.max(12, layer.canvas.height * layer.scale * z);
+    const width = Math.max(12, layer.canvas.width * layer.scaleX * z);
+    const height = Math.max(12, layer.canvas.height * layer.scaleY * z);
     const cx = this.panX() + layer.x * z;
     const cy = this.panY() + layer.y * z;
     return {
@@ -674,8 +768,8 @@ export class SpriteCanvas {
       ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity / 100));
       ctx.translate(layer.x, layer.y);
       ctx.rotate((layer.rotation * Math.PI) / 180);
-      const dw = layer.naturalWidth * layer.scale;
-      const dh = layer.naturalHeight * layer.scale;
+      const dw = layer.naturalWidth * layer.scaleX;
+      const dh = layer.naturalHeight * layer.scaleY;
       ctx.drawImage(layer.canvas, -dw / 2, -dh / 2, dw, dh);
       ctx.restore();
     }
@@ -753,7 +847,7 @@ export class SpriteCanvas {
           vp.setPointerCapture(ev.pointerId);
           const opts = this.store.toolOptions();
           const rgba = hexToRgba('#000000', 1);
-          const scaledSize = Math.max(1, opts.brushSize / Math.max(0.05, layer.scale));
+          const scaledSize = Math.max(1, opts.brushSize / Math.max(0.05, Math.min(layer.scaleX, layer.scaleY)));
           stampBrush(lctx, lpt.x, lpt.y, scaledSize, rgba, opts.eraserMode, true);
           this.store.bumpImportLayerRevision();
         }
@@ -790,7 +884,10 @@ export class SpriteCanvas {
     }
 
     const lpt = this.toSpriteLayerCoords(pt, targetLayer);
-    const scaleFactor = targetLayer.kind === 'image' ? Math.max(0.05, targetLayer.scale) : 1;
+    const scaleFactor =
+      targetLayer.kind === 'image'
+        ? Math.max(0.05, Math.min(targetLayer.scaleX, targetLayer.scaleY))
+        : 1;
 
     const tool = this.store.activeTool();
     const opts = this.store.toolOptions();
@@ -862,31 +959,65 @@ export class SpriteCanvas {
 
     if (this.layerResizeOrigin) {
       const r = this.layerResizeOrigin;
-      if (ev.altKey) {
-        const dist = Math.hypot(pt.x - r.centerX, pt.y - r.centerY);
-        const ratio = r.startDistFromCenter > 0.01 ? dist / r.startDistFromCenter : 1;
-        const nextScale = Math.max(0.01, Math.min(20, r.startScale * ratio));
-        this.store.updateImportLayer({ scale: nextScale, x: r.centerX, y: r.centerY });
+      const rad = (r.rotation * Math.PI) / 180;
+      const ux = Math.cos(rad);
+      const uy = Math.sin(rad);
+      const vx = -Math.sin(rad);
+      const vy = Math.cos(rad);
+      const originX = ev.altKey ? r.centerX : r.anchorX;
+      const originY = ev.altKey ? r.centerY : r.anchorY;
+      const mult = ev.altKey ? 2 : 1;
+      const dx = (pt.x - originX) * mult;
+      const dy = (pt.y - originY) * mult;
+      const projU = dx * ux + dy * uy;
+      const projV = dx * vx + dy * vy;
+
+      let nextScaleX = r.startScaleX;
+      let nextScaleY = r.startScaleY;
+
+      if (r.sy === 0) {
+        // Horizontal side handle: stretch width only
+        nextScaleX = Math.max(0.01, Math.min(20, (projU * r.sx) / Math.max(1, r.naturalWidth)));
+        if (this.lockAspect()) {
+          this.lockAspect.set(false);
+        }
+      } else if (r.sx === 0) {
+        // Vertical side handle: stretch height only
+        nextScaleY = Math.max(0.01, Math.min(20, (projV * r.sy) / Math.max(1, r.naturalHeight)));
+        if (this.lockAspect()) {
+          this.lockAspect.set(false);
+        }
+      } else if (ev.shiftKey || !this.lockAspect()) {
+        // Free stretch corner handle
+        nextScaleX = Math.max(0.01, Math.min(20, (projU * r.sx) / Math.max(1, r.naturalWidth)));
+        nextScaleY = Math.max(0.01, Math.min(20, (projV * r.sy) / Math.max(1, r.naturalHeight)));
       } else {
-        const rad = (r.rotation * Math.PI) / 180;
-        const ux = Math.cos(rad);
-        const uy = Math.sin(rad);
-        const vx = -Math.sin(rad);
-        const vy = Math.cos(rad);
-        const dx = pt.x - r.anchorX;
-        const dy = pt.y - r.anchorY;
-        const projU = dx * ux + dy * uy;
-        const projV = dx * vx + dy * vy;
-        const diagSq = r.naturalWidth * r.naturalWidth + r.naturalHeight * r.naturalHeight;
-        const rawScale =
-          diagSq > 0
-            ? (projU * r.sx * r.naturalWidth + projV * r.sy * r.naturalHeight) / diagSq
-            : r.startScale;
-        const nextScale = Math.max(0.01, Math.min(20, rawScale));
-        const newHw = (r.naturalWidth * nextScale) / 2;
-        const newHh = (r.naturalHeight * nextScale) / 2;
+        // Proportional corner handle (preserves current X:Y aspect ratio)
+        const dw0 = r.naturalWidth * r.startScaleX;
+        const dh0 = r.naturalHeight * r.startScaleY;
+        const diagSq = dw0 * dw0 + dh0 * dh0;
+        const rawFactor =
+          diagSq > 0 ? (projU * r.sx * dw0 + projV * r.sy * dh0) / diagSq : 1;
+        const minFactor = Math.max(0.01 / Math.max(0.001, r.startScaleX), 0.01 / Math.max(0.001, r.startScaleY));
+        const maxFactor = Math.min(20 / Math.max(0.001, r.startScaleX), 20 / Math.max(0.001, r.startScaleY));
+        const factor = Math.max(minFactor, Math.min(maxFactor, rawFactor));
+        nextScaleX = r.startScaleX * factor;
+        nextScaleY = r.startScaleY * factor;
+      }
+
+      if (ev.altKey) {
         this.store.updateImportLayer({
-          scale: nextScale,
+          scaleX: nextScaleX,
+          scaleY: nextScaleY,
+          x: r.centerX,
+          y: r.centerY,
+        });
+      } else {
+        const newHw = (r.naturalWidth * nextScaleX) / 2;
+        const newHh = (r.naturalHeight * nextScaleY) / 2;
+        this.store.updateImportLayer({
+          scaleX: nextScaleX,
+          scaleY: nextScaleY,
           x: r.anchorX + ux * (r.sx * newHw) + vx * (r.sy * newHh),
           y: r.anchorY + uy * (r.sx * newHw) + vy * (r.sy * newHh),
         });
@@ -927,7 +1058,7 @@ export class SpriteCanvas {
         const lpt = this.toLayerLocalCoords(pt);
         const opts = this.store.toolOptions();
         const rgba = hexToRgba('#000000', 1);
-        const scaledSize = Math.max(1, opts.brushSize / Math.max(0.05, activeLayer.scale));
+        const scaledSize = Math.max(1, opts.brushSize / Math.max(0.05, Math.min(activeLayer.scaleX, activeLayer.scaleY)));
         drawBrushLine(lctx, this.lastPointer.x, this.lastPointer.y, lpt.x, lpt.y, scaledSize, rgba, opts.eraserMode, true);
         this.lastPointer = lpt;
         this.store.bumpImportLayerRevision();
@@ -945,7 +1076,10 @@ export class SpriteCanvas {
     }
 
     const lpt = this.toSpriteLayerCoords(pt, targetLayer);
-    const scaleFactor = targetLayer.kind === 'image' ? Math.max(0.05, targetLayer.scale) : 1;
+    const scaleFactor =
+      targetLayer.kind === 'image'
+        ? Math.max(0.05, Math.min(targetLayer.scaleX, targetLayer.scaleY))
+        : 1;
     const tool = this.store.activeTool();
     const opts = this.store.toolOptions();
     const rgba = hexToRgba(this.store.primaryColor(), opts.brushOpacity / 100);
@@ -990,9 +1124,10 @@ export class SpriteCanvas {
           ctx.save();
           if (targetLayer.kind === 'image') {
             // Map sprite-space rectangle into the layer's local canvas space
-            const s = Math.max(0.01, targetLayer.scale);
+            const sx = Math.max(0.01, targetLayer.scaleX);
+            const sy = Math.max(0.01, targetLayer.scaleY);
             ctx.translate(targetLayer.canvas.width / 2, targetLayer.canvas.height / 2);
-            ctx.scale(1 / s, 1 / s);
+            ctx.scale(1 / sx, 1 / sy);
             ctx.rotate((-targetLayer.rotation * Math.PI) / 180);
             ctx.translate(-targetLayer.x, -targetLayer.y);
           }
@@ -1141,14 +1276,13 @@ export class SpriteCanvas {
     if (!layer || !vp) {
       return;
     }
-    const pt = this.toSpriteCoords(ev);
     const rad = (layer.rotation * Math.PI) / 180;
     const ux = Math.cos(rad);
     const uy = Math.sin(rad);
     const vx = -Math.sin(rad);
     const vy = Math.cos(rad);
-    const hw = (layer.naturalWidth * layer.scale) / 2;
-    const hh = (layer.naturalHeight * layer.scale) / 2;
+    const hw = (layer.naturalWidth * layer.scaleX) / 2;
+    const hh = (layer.naturalHeight * layer.scaleY) / 2;
     const anchorX = layer.x + ux * (-sx * hw) + vx * (-sy * hh);
     const anchorY = layer.y + uy * (-sx * hw) + vy * (-sy * hh);
 
@@ -1160,8 +1294,8 @@ export class SpriteCanvas {
       centerX: layer.x,
       centerY: layer.y,
       rotation: layer.rotation,
-      startScale: layer.scale,
-      startDistFromCenter: Math.hypot(pt.x - layer.x, pt.y - layer.y),
+      startScaleX: layer.scaleX,
+      startScaleY: layer.scaleY,
       naturalWidth: layer.naturalWidth,
       naturalHeight: layer.naturalHeight,
     };
@@ -1173,8 +1307,9 @@ export class SpriteCanvas {
     if (!layer) {
       return;
     }
-    const next = Math.max(0.01, Math.min(20, layer.scale * factor));
-    this.store.updateImportLayer({ scale: next });
+    const nextX = Math.max(0.01, Math.min(20, layer.scaleX * factor));
+    const nextY = Math.max(0.01, Math.min(20, layer.scaleY * factor));
+    this.store.updateImportLayer({ scaleX: nextX, scaleY: nextY });
   }
 
   onLayerScale(ev: Event): void {
@@ -1183,7 +1318,22 @@ export class SpriteCanvas {
       return;
     }
     const clamped = Math.max(1, Math.min(2000, val));
-    this.store.updateImportLayer({ scale: clamped / 100 });
+    const next = clamped / 100;
+    this.store.updateImportLayer({ scaleX: next, scaleY: next });
+  }
+
+  onLayerAxisScale(axis: 'x' | 'y', ev: Event): void {
+    const val = Number((ev.target as HTMLInputElement).value);
+    if (!Number.isFinite(val)) {
+      return;
+    }
+    const next = Math.max(1, Math.min(2000, val)) / 100;
+    this.store.updateImportLayer(axis === 'x' ? { scaleX: next } : { scaleY: next });
+  }
+
+  onStretchToSprite(): void {
+    this.lockAspect.set(false);
+    this.store.fitImportLayer('stretch');
   }
 
   onLayerRotate(ev: Event): void {
@@ -1221,14 +1371,14 @@ export class SpriteCanvas {
     if (!layer) {
       return { x: 0, y: 0 };
     }
-    return this.inverseTransformPoint(pt, layer.x, layer.y, layer.rotation, layer.scale, layer.naturalWidth, layer.naturalHeight);
+    return this.inverseTransformPoint(pt, layer.x, layer.y, layer.rotation, layer.scaleX, layer.scaleY, layer.naturalWidth, layer.naturalHeight);
   }
 
   private toSpriteLayerCoords(pt: { x: number; y: number }, layer: SpriteLayer): { x: number; y: number } {
     if (layer.kind === 'base') {
       return pt;
     }
-    return this.inverseTransformPoint(pt, layer.x, layer.y, layer.rotation, layer.scale, layer.canvas.width, layer.canvas.height);
+    return this.inverseTransformPoint(pt, layer.x, layer.y, layer.rotation, layer.scaleX, layer.scaleY, layer.canvas.width, layer.canvas.height);
   }
 
   private inverseTransformPoint(
@@ -1236,7 +1386,8 @@ export class SpriteCanvas {
     x: number,
     y: number,
     rotation: number,
-    scale: number,
+    scaleX: number,
+    scaleY: number,
     width: number,
     height: number
   ): { x: number; y: number } {
@@ -1247,10 +1398,11 @@ export class SpriteCanvas {
     const sin = Math.sin(rad);
     const rx = dx * cos - dy * sin;
     const ry = dx * sin + dy * cos;
-    const s = Math.max(0.01, scale);
+    const sx = Math.max(0.01, scaleX);
+    const sy = Math.max(0.01, scaleY);
     return {
-      x: rx / s + width / 2,
-      y: ry / s + height / 2,
+      x: rx / sx + width / 2,
+      y: ry / sy + height / 2,
     };
   }
 }

@@ -99,7 +99,8 @@ export interface SpriteLayer {
   opacity: number;
   x: number;
   y: number;
-  scale: number;
+  scaleX: number;
+  scaleY: number;
   rotation: number;
 }
 
@@ -109,7 +110,8 @@ export interface ImportLayerState {
   fileName: string;
   x: number;
   y: number;
-  scale: number;
+  scaleX: number;
+  scaleY: number;
   rotation: number;
   opacity: number;
   replaceBelow: boolean;

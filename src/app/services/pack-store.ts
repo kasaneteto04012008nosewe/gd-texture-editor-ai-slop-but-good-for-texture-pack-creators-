@@ -53,8 +53,8 @@ function drawLayerOntoContext(ctx: CanvasRenderingContext2D, layer: SpriteLayer)
   } else {
     ctx.translate(layer.x, layer.y);
     ctx.rotate((layer.rotation * Math.PI) / 180);
-    const dw = layer.canvas.width * layer.scale;
-    const dh = layer.canvas.height * layer.scale;
+    const dw = layer.canvas.width * layer.scaleX;
+    const dh = layer.canvas.height * layer.scaleY;
     ctx.drawImage(layer.canvas, -dw / 2, -dh / 2, dw, dh);
   }
   ctx.restore();
@@ -763,7 +763,8 @@ export class PackStore {
       opacity: 100,
       x: composite.width / 2,
       y: composite.height / 2,
-      scale: 1,
+      scaleX: 1,
+      scaleY: 1,
       rotation: 0,
     };
     const list = [baseLayer];
@@ -892,7 +893,8 @@ export class PackStore {
       fileName: target.name,
       x: target.x,
       y: target.y,
-      scale: target.scale,
+      scaleX: target.scaleX,
+      scaleY: target.scaleY,
       rotation: target.rotation,
       opacity: target.opacity,
       replaceBelow: false,
@@ -923,7 +925,8 @@ export class PackStore {
       opacity: 100,
       x: composite.width / 2,
       y: composite.height / 2,
-      scale: 1,
+      scaleX: 1,
+      scaleY: 1,
       rotation: 0,
     };
     this.spriteLayersMap.set(id, [flattened]);
@@ -1287,7 +1290,8 @@ export class PackStore {
       opacity: 100,
       x: orig.width / 2,
       y: orig.height / 2,
-      scale: 1,
+      scaleX: 1,
+      scaleY: 1,
       rotation: 0,
     };
     this.spriteLayersMap.set(id, [baseLayer]);
@@ -1441,7 +1445,8 @@ export class PackStore {
         fileName: file.name,
         x: canvas.width / 2,
         y: canvas.height / 2,
-        scale: fitScale,
+        scaleX: fitScale,
+        scaleY: fitScale,
         rotation: 0,
         opacity: 100,
         replaceBelow: false,
@@ -1480,17 +1485,33 @@ export class PackStore {
     this.showToast('Fondo eliminado de la imagen importada.', 'success');
   }
 
-  fitImportLayer(mode: 'contain' | 'cover'): void {
+  fitImportLayer(mode: 'contain' | 'cover' | 'stretch'): void {
     const layer = this.importLayer();
     const canvas = this.getActiveSpriteCanvas();
     if (!layer || !canvas) {
+      return;
+    }
+    if (mode === 'stretch') {
+      this.updateImportLayer({
+        x: canvas.width / 2,
+        y: canvas.height / 2,
+        scaleX: canvas.width / Math.max(1, layer.naturalWidth),
+        scaleY: canvas.height / Math.max(1, layer.naturalHeight),
+        rotation: 0,
+      });
       return;
     }
     const scale =
       mode === 'contain'
         ? Math.min(canvas.width / layer.naturalWidth, canvas.height / layer.naturalHeight)
         : Math.max(canvas.width / layer.naturalWidth, canvas.height / layer.naturalHeight);
-    this.updateImportLayer({ x: canvas.width / 2, y: canvas.height / 2, scale, rotation: 0 });
+    this.updateImportLayer({
+      x: canvas.width / 2,
+      y: canvas.height / 2,
+      scaleX: scale,
+      scaleY: scale,
+      rotation: 0,
+    });
   }
 
   applyImportLayer(): void {
@@ -1521,7 +1542,8 @@ export class PackStore {
               canvas: cloneCanvas(layer.canvas),
               x: layer.x,
               y: layer.y,
-              scale: layer.scale,
+              scaleX: layer.scaleX,
+              scaleY: layer.scaleY,
               rotation: layer.rotation,
               opacity: layer.opacity,
               visible: true,
@@ -1540,7 +1562,8 @@ export class PackStore {
         opacity: layer.opacity,
         x: layer.x,
         y: layer.y,
-        scale: layer.scale,
+        scaleX: layer.scaleX,
+        scaleY: layer.scaleY,
         rotation: layer.rotation,
       };
       nextLayers = [...nextLayers, newLayer];
