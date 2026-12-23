@@ -1,0 +1,6 @@
+{
+  "name": "GD Texture Editor",
+  "description": "Editor visual de texture packs y gamesheets (.png + .plist) para Geometry Dash. Edita sprites individuales, quita fondos, dibuja, difumina, pixelea y exporta el ZIP listo para usar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,327 @@
+<!-- Hidden file inputs -->
+<input
+  #zipInput
+  type="file"
+  accept=".zip,.png,.plist,.json"
+  multiple
+  class="hidden"
+  (change)="onZipFileSelected($event)"
+/>
+<input
+  #imageInput
+  type="file"
+  accept="image/png,image/jpeg,image/webp,image/gif"
+  class="hidden"
+  (change)="onImportImageSelected($event)"
+/>
+
+<!-- Top Bar (strict 3-zone contract) -->
+<header class="h-[52px] px-5 flex items-center justify-between gap-8 bg-[#15181F] border-b border-white/[0.08] shrink-0">
+  <!-- Zone 1: Single-line brand wordmark -->
+  <span class="text-[15px] font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
+    GD Texture Editor
+  </span>
+
+  <!-- Zone 2: Clean single-line view navigation -->
+  @if (store.hasPack()) {
+    <nav class="flex items-center gap-6" aria-label="Vistas del editor">
+      @for (tab of navViews; track tab.id) {
+        <button
+          type="button"
+          class="relative h-[52px] text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          [class.text-slate-100]="store.activeView() === tab.id"
+          [class.text-slate-400]="store.activeView() !== tab.id"
+          [class.hover:text-slate-200]="store.activeView() !== tab.id"
+          (click)="store.activeView.set(tab.id)"
+        >
+          {{ tab.label }}
+          @if (store.activeView() === tab.id) {
+            <span class="absolute bottom-0 left-0 right-0 h-[2px] bg-emerald-500"></span>
+          }
+        </button>
+      }
+    </nav>
+  } @else {
+    <div></div>
+  }
+
+  <!-- Zone 3: Single primary action -->
+  <div class="flex items-center shrink-0">
+    @if (store.hasPack()) {
+      <button
+        type="button"
+        class="h-8 px-4 flex items-center gap-1.5 text-xs font-semibold rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        (click)="openExportDialog()"
+      >
+        <mat-icon class="!text-[16px] !w-4 !h-4">archive</mat-icon>
+        <span>Exportar ZIP</span>
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="h-8 px-4 flex items-center gap-1.5 text-xs font-semibold rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        (click)="triggerZipPicker()"
+      >
+        <mat-icon class="!text-[16px] !w-4 !h-4">upload</mat-icon>
+        <span>Abrir ZIP</span>
+      </button>
+    }
+  </div>
+</header>
+
+<!-- Main Content -->
+@if (!store.hasPack()) {
+  <main
+    class="flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-6 md:p-10"
+    (dragover)="onLandingDragOver($event)"
+    (dragleave)="onLandingDragLeave()"
+    (drop)="onLandingDrop($event)"
+  >
+    <div class="w-full max-w-3xl space-y-12">
+      <!-- Centered Studio Dropzone -->
+      <section
+        class="rounded-xl border border-dashed p-10 md:p-14 text-center transition-colors"
+        [class.border-emerald-400]="isDraggingZip()"
+        [class.bg-emerald-500/10]="isDraggingZip()"
+        [class.border-white/15]="!isDraggingZip()"
+        [class.bg-[#15181F]/80]="!isDraggingZip()"
+      >
+        <div class="w-12 h-12 mx-auto rounded-lg bg-[#1C2029] border border-white/10 flex items-center justify-center text-emerald-400 mb-5">
+          <mat-icon class="!text-[26px] !w-7 !h-7">folder_zip</mat-icon>
+        </div>
+
+        <h1 class="text-2xl md:text-[30px] font-semibold tracking-tight text-slate-100" style="text-wrap: balance">
+          Edita cada sprite de tu texture pack sin romper el gamesheet
+        </h1>
+
+        <p class="mt-3 text-sm text-slate-400 max-w-xl mx-auto leading-relaxed">
+          Arrastra el archivo <span class="font-mono text-slate-200">.zip</span> de tu pack de Geometry Dash (por ejemplo creado con PackGen) o selecciona imágenes <span class="font-mono text-slate-200">.png</span> y <span class="font-mono text-slate-200">.plist</span>. Todo se procesa en tu navegador.
+        </p>
+
+        <div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            class="h-10 px-5 flex items-center gap-2 text-sm font-semibold rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors whitespace-nowrap cursor-pointer"
+            (click)="triggerZipPicker()"
+          >
+            <mat-icon class="!text-[18px] !w-[18px] !h-[18px]">upload_file</mat-icon>
+            <span>Seleccionar archivo ZIP</span>
+          </button>
+
+          <button
+            type="button"
+            class="h-10 px-5 flex items-center gap-2 text-sm font-medium rounded-md border border-white/15 hover:bg-white/[0.06] text-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+            (click)="store.loadSamplePack()"
+          >
+            <mat-icon class="!text-[18px] !w-[18px] !h-[18px]">play_arrow</mat-icon>
+            <span>Probar con pack de ejemplo</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3-step unboxed workflow explanation -->
+      <section class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-2 border-t border-white/[0.08]">
+        <div class="pt-5">
+          <div class="text-xs font-mono text-emerald-400 mb-1.5">01. Abre tu pack</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Lee automáticamente los archivos <span class="font-mono text-slate-300">.plist</span> y separa cada sprite respetando su posición y rotación.
+          </p>
+        </div>
+        <div class="pt-5">
+          <div class="text-xs font-mono text-emerald-400 mb-1.5">02. Edita 1 por 1</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Dibuja, borra, quita fondos, rellena, pixelea, difumina o importa una imagen nueva encima sin tocar el resto del gamesheet.
+          </p>
+        </div>
+        <div class="pt-5">
+          <div class="text-xs font-mono text-emerald-400 mb-1.5">03. Exporta listo</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Descarga el <span class="font-mono text-slate-300">.zip</span> con la misma estructura, los <span class="font-mono text-slate-300">.plist</span> intactos y solo las regiones editadas actualizadas.
+          </p>
+        </div>
+      </section>
+    </div>
+  </main>
+} @else {
+  <!-- Full Studio Workspace -->
+  <div class="flex-1 min-h-0 flex overflow-hidden">
+    <!-- Left Sprite / Sheet Sidebar -->
+    <app-sprite-sidebar (openNewPack)="triggerZipPicker()" />
+
+    <!-- Center & Right according to active view -->
+    @switch (store.activeView()) {
+      @case ('editor') {
+        <div class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          <app-tool-options (requestImport)="triggerImageImport()" />
+
+          <div class="flex-1 min-h-0 flex overflow-hidden">
+            <!-- Vertical Tool Rail -->
+            <aside
+              class="w-12 shrink-0 flex flex-col items-center gap-1 py-2 bg-[#15181F] border-r border-white/[0.08]"
+              aria-label="Herramientas de dibujo"
+            >
+              @for (tool of tools; track tool.id) {
+                <button
+                  type="button"
+                  class="w-9 h-9 flex items-center justify-center rounded-md transition-colors cursor-pointer"
+                  [class.bg-emerald-500/20]="store.activeTool() === tool.id"
+                  [class.text-emerald-400]="store.activeTool() === tool.id"
+                  [class.ring-1]="store.activeTool() === tool.id"
+                  [class.ring-emerald-500/40]="store.activeTool() === tool.id"
+                  [class.text-slate-400]="store.activeTool() !== tool.id"
+                  [class.hover:bg-white/[0.07]]="store.activeTool() !== tool.id"
+                  [class.hover:text-slate-100]="store.activeTool() !== tool.id"
+                  [title]="tool.label + ' (' + tool.shortcut + ')'"
+                  (click)="store.activeTool.set(tool.id)"
+                >
+                  <mat-icon class="!text-[19px] !w-5 !h-5">{{ tool.icon }}</mat-icon>
+                </button>
+              }
+
+              <span class="w-6 h-px bg-white/10 my-1"></span>
+
+              <!-- Active color indicator -->
+              <button
+                type="button"
+                class="w-7 h-7 rounded-md ring-1 ring-white/25 cursor-pointer"
+                [style.backgroundColor]="store.primaryColor()"
+                [title]="'Color activo: ' + store.primaryColor()"
+                (click)="store.activeTool.set('brush')"
+              ></button>
+            </aside>
+
+            <!-- Interactive Sprite Canvas -->
+            <app-sprite-canvas />
+
+            <!-- Right Preview & Inspector -->
+            <app-preview-inspector (requestImport)="triggerImageImport()" />
+          </div>
+        </div>
+      }
+      @case ('atlas') {
+        <app-atlas-viewer />
+      }
+      @case ('files') {
+        <app-files-panel />
+      }
+    }
+  </div>
+}
+
+<!-- Export ZIP Modal -->
+@if (showExportModal()) {
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Exportar texture pack"
+  >
+    <button
+      type="button"
+      class="absolute inset-0 bg-black/70 backdrop-blur-xs border-0 cursor-default"
+      aria-label="Cerrar ventana"
+      (click)="closeExportDialog()"
+    ></button>
+    <div
+      class="relative z-10 w-full max-w-md bg-[#15181F] border border-white/15 rounded-xl shadow-xl p-6 space-y-5"
+    >
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h2 class="text-base font-semibold text-slate-100">Exportar texture pack</h2>
+          <p class="text-xs text-slate-400 mt-1">
+            Conserva todos los archivos <span class="font-mono text-slate-300">.plist</span>, carpetas y recursos originales intactos.
+          </p>
+        </div>
+        <button
+          type="button"
+          class="w-7 h-7 flex items-center justify-center rounded hover:bg-white/10 text-slate-400 cursor-pointer"
+          (click)="closeExportDialog()"
+        >
+          <mat-icon class="!text-[18px] !w-[18px] !h-[18px]">close</mat-icon>
+        </button>
+      </div>
+
+      <div class="space-y-1.5">
+        <label for="export-zip-name" class="text-xs font-medium text-slate-300">Nombre del archivo</label>
+        <div class="flex items-center">
+          <input
+            id="export-zip-name"
+            type="text"
+            class="flex-1 h-9 px-3 text-xs font-mono bg-[#0E1014] text-slate-100 border border-white/12 rounded-l-md outline-none focus:border-emerald-500/70"
+            [value]="exportFileName()"
+            (input)="onExportNameInput($event)"
+          />
+          <span class="h-9 px-3 flex items-center text-xs font-mono bg-[#1C2029] text-slate-400 border border-l-0 border-white/12 rounded-r-md">
+            .zip
+          </span>
+        </div>
+      </div>
+
+      <dl class="grid grid-cols-2 gap-3 py-3 border-y border-white/[0.08] text-xs">
+        <div>
+          <dt class="text-slate-500">Sprites editados</dt>
+          <dd class="font-mono tabular-nums text-slate-100 mt-0.5">{{ store.modifiedSpriteCount() }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Archivos en el ZIP</dt>
+          <dd class="font-mono tabular-nums text-slate-100 mt-0.5">{{ store.files().length }}</dd>
+        </div>
+      </dl>
+
+      <div class="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          class="h-9 px-4 text-xs font-medium rounded-md border border-white/12 hover:bg-white/[0.06] text-slate-300 transition-colors cursor-pointer"
+          (click)="closeExportDialog()"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          class="h-9 px-4 flex items-center gap-1.5 text-xs font-semibold rounded-md bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 transition-colors cursor-pointer"
+          [disabled]="store.exporting()"
+          (click)="confirmExport()"
+        >
+          <mat-icon class="!text-[16px] !w-4 !h-4">{{ store.exporting() ? 'hourglass_top' : 'download' }}</mat-icon>
+          <span>{{ store.exporting() ? 'Generando ZIP...' : 'Descargar ZIP' }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Loading Overlay -->
+@if (store.loading()) {
+  <div class="fixed inset-0 z-50 bg-[#0E1014]/80 backdrop-blur-xs flex items-center justify-center p-6">
+    <div class="flex flex-col items-center gap-3">
+      <mat-icon class="!text-[32px] !w-8 !h-8 text-emerald-400 animate-spin">progress_activity</mat-icon>
+      <p class="text-sm font-medium text-slate-200">{{ store.loadingLabel() || 'Cargando texture pack...' }}</p>
+    </div>
+  </div>
+}
+
+<!-- Toast notifications -->
+@if (store.toasts().length > 0) {
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 items-center pointer-events-none">
+    @for (t of store.toasts(); track t.id) {
+      <div
+        class="pointer-events-auto flex items-center gap-2 px-3.5 py-2 rounded-md border text-xs shadow-lg bg-[#15181F]/95 backdrop-blur-sm"
+        [class.border-emerald-500/40]="t.type === 'success'"
+        [class.text-emerald-200]="t.type === 'success'"
+        [class.border-rose-500/40]="t.type === 'error'"
+        [class.text-rose-200]="t.type === 'error'"
+        [class.border-white/15]="t.type === 'info'"
+        [class.text-slate-200]="t.type === 'info'"
+      >
+        <span>{{ t.text }}</span>
+        <button
+          type="button"
+          class="text-slate-400 hover:text-slate-100 cursor-pointer"
+          (click)="store.dismissToast(t.id)"
+        >
+          <mat-icon class="!text-[14px] !w-3.5 !h-3.5">close</mat-icon>
+        </button>
+      </div>
+    }
+  </div>
+}
